@@ -66,9 +66,9 @@ MouseArea {
         }
 
         PlasmaComponents3.Label {
-            visible: root.showTemp
+            visible: root.showTemp && root.plasmoidItem && root.plasmoidItem.hasCity
             Layout.alignment: Qt.AlignVCenter
-            text: root.plasmoidItem ? root.plasmoidItem.currentTempText : "--°"
+            text: root.plasmoidItem ? root.plasmoidItem.currentTempText : ""
             font.bold: true
             font.pixelSize: Math.max(10, Math.min(18, Math.round((root.height > 0 ? root.height : 28) * 0.48)))
         }
@@ -107,9 +107,9 @@ MouseArea {
         }
 
         PlasmaComponents3.Label {
-            visible: root.showTemp
+            visible: root.showTemp && root.plasmoidItem && root.plasmoidItem.hasCity
             Layout.alignment: Qt.AlignHCenter
-            text: root.plasmoidItem ? root.plasmoidItem.currentTempText : "--°"
+            text: root.plasmoidItem ? root.plasmoidItem.currentTempText : ""
             font.bold: true
             font.pixelSize: Math.max(9, Math.min(14, Math.round((root.width > 0 ? root.width : 32) * 0.34)))
         }

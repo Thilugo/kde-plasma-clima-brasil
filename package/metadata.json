@@ -7,14 +7,14 @@
             }
         ],
         "Category": "Environment and Weather",
-        "Description": "Clima atual, previsão oficial INMET, alertas severos e radar meteorológico para todos os 5.571 municípios do Brasil (INMET + Open-Meteo + RainViewer).",
+        "Description": "Clima atual, previsão de 7 dias, alertas INMET e radar para os municípios do Brasil.",
         "EnabledByDefault": true,
         "Icon": "weather-few-clouds",
         "Id": "com.brasil.weather",
         "License": "GPL-3.0-or-later",
-        "Name": "Clima Brasil (INMET / Open-Meteo)",
-        "Version": "1.2.0",
-        "Website": "https://previsao.inmet.gov.br/"
+        "Name": "Clima Brasil",
+        "Version": "1.0.0",
+        "Website": "https://github.com/Thilugo/kde-plasma-clima-brasil"
     },
     "X-Plasma-API": "declarativeappletscript",
     "X-Plasma-API-Minimum-Version": "6.0",

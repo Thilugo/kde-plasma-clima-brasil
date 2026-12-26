@@ -17,6 +17,8 @@ PlasmaExtras.Representation {
     property bool cityPickerOpen: false
     property var filteredCities: BrasilCities.CITIES
 
+    readonly property bool hasCity: root.plasmoidItem ? root.plasmoidItem.hasCity : false
+
     Layout.minimumWidth: Kirigami.Units.gridUnit * 20
     Layout.minimumHeight: Kirigami.Units.gridUnit * 26
     Layout.preferredWidth: Kirigami.Units.gridUnit * 24
@@ -45,10 +47,12 @@ PlasmaExtras.Representation {
                     id: citySelectorBtn
                     Layout.fillWidth: true
                     icon.name: "mark-location"
-                    text: Plasmoid.configuration.cityName + " · " + Plasmoid.configuration.cityUf
+                    text: root.hasCity
+                        ? (Plasmoid.configuration.cityName + " · " + Plasmoid.configuration.cityUf)
+                        : "Escolher município"
                     font.bold: true
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Trocar município (Brasil)"
+                    QQC2.ToolTip.text: "Trocar município"
                     onClicked: {
                         root.cityPickerOpen = !root.cityPickerOpen;
                         if (root.cityPickerOpen) {
@@ -61,10 +65,11 @@ PlasmaExtras.Representation {
                 }
 
                 PlasmaComponents3.ToolButton {
+                    visible: root.hasCity
                     icon.name: "view-refresh"
                     enabled: root.plasmoidItem ? !(root.plasmoidItem.loading || root.plasmoidItem.radarLoading) : false
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Atualizar agora"
+                    QQC2.ToolTip.text: "Atualizar"
                     onClicked: {
                         if (root.plasmoidItem) {
                             root.plasmoidItem.refreshAll(true);
@@ -73,11 +78,12 @@ PlasmaExtras.Representation {
                 }
 
                 PlasmaComponents3.ToolButton {
+                    visible: root.hasCity
                     icon.name: "internet-services"
                     text: WeatherProvider.officialForecastLabel(Plasmoid.configuration.cityUf)
                     display: QQC2.AbstractButton.TextBesideIcon
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Abrir previsão oficial (" + WeatherProvider.officialForecastLabel(Plasmoid.configuration.cityUf) + ") no navegador"
+                    QQC2.ToolTip.text: "Abrir no " + WeatherProvider.officialForecastLabel(Plasmoid.configuration.cityUf)
                     onClicked: {
                         Qt.openUrlExternally(WeatherProvider.officialForecastUrl(Plasmoid.configuration.cityIbge, Plasmoid.configuration.cityUf));
                     }
@@ -86,7 +92,7 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.ToolButton {
                     icon.name: "configure"
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Configurações do widget"
+                    QQC2.ToolTip.text: "Configurações"
                     onClicked: {
                         var action = Plasmoid.internalAction("configure");
                         if (action) {
@@ -99,6 +105,7 @@ PlasmaExtras.Representation {
             // Segmented Tab Bar
             PlasmaComponents3.TabBar {
                 id: mainTabBar
+                visible: root.hasCity
                 Layout.fillWidth: true
 
                 PlasmaComponents3.TabButton {
@@ -114,7 +121,7 @@ PlasmaExtras.Representation {
 
             // Inline error banner
             Rectangle {
-                visible: root.plasmoidItem && root.plasmoidItem.errorMessage.length > 0 && mainTabBar.currentIndex === 0
+                visible: root.hasCity && root.plasmoidItem && root.plasmoidItem.errorMessage.length > 0 && mainTabBar.currentIndex === 0
                 Layout.fillWidth: true
                 implicitHeight: errorRow.implicitHeight + Kirigami.Units.smallSpacing * 2
                 radius: Kirigami.Units.smallSpacing
@@ -156,28 +163,9 @@ PlasmaExtras.Representation {
                 }
             }
 
-            // Fallback notice
-            Rectangle {
-                visible: root.plasmoidItem && root.plasmoidItem.fallbackNotice.length > 0 && mainTabBar.currentIndex === 0
-                Layout.fillWidth: true
-                implicitHeight: fallbackLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
-                radius: Kirigami.Units.smallSpacing
-                color: Qt.rgba(Kirigami.Theme.neutralTextColor.r,
-                               Kirigami.Theme.neutralTextColor.g,
-                               Kirigami.Theme.neutralTextColor.b, 0.14)
-
-                PlasmaComponents3.Label {
-                    id: fallbackLabel
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    text: root.plasmoidItem ? root.plasmoidItem.fallbackNotice : ""
-                    wrapMode: Text.WordWrap
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                }
-            }
-
             // Main Content Stack
             StackLayout {
+                visible: root.hasCity
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: mainTabBar.currentIndex
@@ -192,8 +180,15 @@ PlasmaExtras.Representation {
                 }
             }
 
+            Item {
+                visible: !root.hasCity
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+
             // Footer status bar
             RowLayout {
+                visible: root.hasCity
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
@@ -204,11 +199,11 @@ PlasmaExtras.Representation {
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     text: {
                         if (mainTabBar.currentIndex === 1) {
-                            return "Radar: RainViewer · Mapa: CartoDB";
+                            return "RainViewer · CartoDB";
                         }
                         var src = root.plasmoidItem ? root.plasmoidItem.sourceLabel : "Open-Meteo";
                         var upd = root.plasmoidItem ? root.plasmoidItem.lastUpdatedText : "";
-                        return "Fonte: " + src + (upd.length > 0 ? " · Atualizado às " + upd : "");
+                        return src + (upd.length > 0 ? " · " + upd : "");
                     }
                 }
 
@@ -221,10 +216,10 @@ PlasmaExtras.Representation {
             }
         }
 
-        // Inline searchable Brazil city picker overlay
+        // Inline searchable city picker overlay (also shown automatically on first run)
         Rectangle {
             id: cityPickerOverlay
-            visible: root.cityPickerOpen
+            visible: root.cityPickerOpen || !root.hasCity
             anchors.fill: parent
             radius: Kirigami.Units.smallSpacing * 1.5
             color: Kirigami.Theme.backgroundColor
@@ -249,11 +244,12 @@ PlasmaExtras.Representation {
 
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
-                        text: "Selecionar município (Brasil)"
+                        text: "Escolha seu município"
                         font.bold: true
                     }
 
                     PlasmaComponents3.ToolButton {
+                        visible: root.hasCity
                         icon.name: "window-close"
                         onClicked: root.cityPickerOpen = false
                     }
@@ -266,10 +262,14 @@ PlasmaExtras.Representation {
                     PlasmaComponents3.TextField {
                         id: citySearchField
                         Layout.fillWidth: true
-                        placeholderText: "Buscar cidade, UF ou IBGE..."
+                        placeholderText: "Cidade, UF ou IBGE..."
                         clearButtonShown: true
                         onTextChanged: root.updateCityFilter()
-                        Keys.onEscapePressed: root.cityPickerOpen = false
+                        Keys.onEscapePressed: {
+                            if (root.hasCity) {
+                                root.cityPickerOpen = false;
+                            }
+                        }
                     }
 
                     PlasmaComponents3.ComboBox {
@@ -284,7 +284,7 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.Label {
                     opacity: 0.68
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    text: root.filteredCities.length + " município(s) encontrado(s)"
+                    text: root.filteredCities.length + " cidades"
                 }
 
                 Rectangle {
@@ -311,7 +311,7 @@ PlasmaExtras.Representation {
                             model: root.filteredCities
                             delegate: PlasmaComponents3.ItemDelegate {
                                 width: cityListView.width
-                                highlighted: modelData.ibge === Plasmoid.configuration.cityIbge
+                                highlighted: root.hasCity && modelData.ibge === Plasmoid.configuration.cityIbge
                                 onClicked: {
                                     if (root.plasmoidItem) {
                                         root.plasmoidItem.selectCity(modelData);
@@ -325,14 +325,14 @@ PlasmaExtras.Representation {
                                     PlasmaComponents3.Label {
                                         Layout.fillWidth: true
                                         text: modelData.name + " - " + modelData.uf
-                                        font.bold: modelData.ibge === Plasmoid.configuration.cityIbge
+                                        font.bold: root.hasCity && modelData.ibge === Plasmoid.configuration.cityIbge
                                         elide: Text.ElideRight
                                     }
 
                                     PlasmaComponents3.Label {
                                         opacity: 0.6
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                        text: "IBGE " + modelData.ibge
+                                        text: modelData.ibge
                                     }
                                 }
                             }

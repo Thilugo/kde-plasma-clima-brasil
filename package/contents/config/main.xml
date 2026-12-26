@@ -7,19 +7,19 @@
 
     <group name="General">
         <entry name="cityIbge" type="String">
-            <default>4106902</default>
+            <default></default>
         </entry>
         <entry name="cityName" type="String">
-            <default>Curitiba</default>
+            <default></default>
         </entry>
         <entry name="cityUf" type="String">
-            <default>PR</default>
+            <default></default>
         </entry>
         <entry name="latitude" type="Double">
-            <default>-25.4284</default>
+            <default>0.0</default>
         </entry>
         <entry name="longitude" type="Double">
-            <default>-49.2733</default>
+            <default>0.0</default>
         </entry>
         <entry name="refreshMinutes" type="Int">
             <default>15</default>
@@ -29,9 +29,6 @@
         </entry>
         <entry name="radarZoom" type="Int">
             <default>6</default>
-        </entry>
-        <entry name="customEndpointUrl" type="String">
-            <default></default>
         </entry>
         <entry name="enableInmetForecast" type="Bool">
             <default>true</default>

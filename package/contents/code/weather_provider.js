@@ -109,14 +109,6 @@ function buildOpenMeteoUrl(lat, lon) {
         + "&forecast_days=7";
 }
 
-function buildCustomUrl(template, config) {
-    return template
-        .replace(/\{ibge\}/g, encodeURIComponent(String(config.cityIbge || "")))
-        .replace(/\{uf\}/g, encodeURIComponent(String(config.cityUf || "")))
-        .replace(/\{lat\}/g, encodeURIComponent(String(config.latitude || 0)))
-        .replace(/\{lon\}/g, encodeURIComponent(String(config.longitude || 0)));
-}
-
 function parseOpenMeteoResponse(raw, sourceLabel) {
     if (!raw || !raw.current) {
         throw new Error("Resposta meteorológica inválida");
@@ -195,22 +187,6 @@ function parseOpenMeteoResponse(raw, sourceLabel) {
     };
 }
 
-function normalizeCustomResponse(raw) {
-    if (!raw) {
-        throw new Error("JSON vazio");
-    }
-    if (raw.current && raw.current.temperature !== undefined) {
-        return {
-            source: raw.source || "SIMEPAR (API)",
-            updatedAt: raw.updatedAt || formatCurrentTime(new Date()),
-            current: raw.current,
-            hourly: Array.isArray(raw.hourly) ? raw.hourly : [],
-            daily: Array.isArray(raw.daily) ? raw.daily : []
-        };
-    }
-    return parseOpenMeteoResponse(raw, "SIMEPAR (API)");
-}
-
 function httpGetJson(url, timeoutMs, onSuccess, onError) {
     var xhr = new XMLHttpRequest();
     xhr.timeout = timeoutMs || 15000;
@@ -254,28 +230,6 @@ function fetchOpenMeteo(config, onSuccess, onError) {
 }
 
 function fetchWeather(config, onSuccess, onError) {
-    var customTemplate = (config.customEndpointUrl || "").trim();
-    if (customTemplate.length > 0) {
-        var customUrl = buildCustomUrl(customTemplate, config);
-        httpGetJson(customUrl, 12000, function(raw) {
-            try {
-                var data = normalizeCustomResponse(raw);
-                onSuccess(data);
-            } catch (e) {
-                fetchOpenMeteo(config, function(fallbackData) {
-                    fallbackData.fallbackNotice = "Endpoint personalizado inválido; usando Open-Meteo.";
-                    onSuccess(fallbackData);
-                }, onError);
-            }
-        }, function() {
-            fetchOpenMeteo(config, function(fallbackData) {
-                fallbackData.fallbackNotice = "Endpoint personalizado indisponível; usando Open-Meteo.";
-                onSuccess(fallbackData);
-            }, onError);
-        });
-        return;
-    }
-
     fetchOpenMeteo(config, onSuccess, onError);
 }
 

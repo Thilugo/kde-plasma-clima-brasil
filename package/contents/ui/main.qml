@@ -22,8 +22,9 @@ PlasmoidItem {
     property string errorMessage: ""
     property string radarError: ""
     property string lastUpdatedText: ""
-    property string fallbackNotice: ""
 
+    readonly property bool hasCity: String(Plasmoid.configuration.cityIbge || "").trim().length > 0
+        && String(Plasmoid.configuration.cityName || "").trim().length > 0
     readonly property bool inmetLoading: inmetForecastLoading || inmetAlertsLoading
     readonly property int activeTodayAlertCount: {
         var count = 0;
@@ -44,7 +45,7 @@ PlasmoidItem {
     }
 
     readonly property bool hasWeather: weatherData !== null && weatherData.current !== undefined
-    readonly property string currentIconName: hasWeather
+    readonly property string currentIconName: hasCity && hasWeather
         ? WeatherCodes.getWeatherIcon(weatherData.current.weatherCode, weatherData.current.isDay)
         : "weather-few-clouds"
     readonly property string currentConditionDesc: hasWeather
@@ -53,16 +54,9 @@ PlasmoidItem {
     readonly property string currentTempText: hasWeather && weatherData.current.temperature !== null && weatherData.current.temperature !== undefined
         ? Math.round(weatherData.current.temperature) + "°"
         : "--°"
-    readonly property string sourceLabel: {
-        var baseSource = hasWeather && weatherData.source ? weatherData.source : "Open-Meteo";
-        if (baseSource !== "Open-Meteo") {
-            return baseSource;
-        }
-        if (inmetForecastOk && Plasmoid.configuration.enableInmetForecast) {
-            return "INMET + Open-Meteo";
-        }
-        return "Open-Meteo";
-    }
+    readonly property string sourceLabel: (inmetForecastOk && Plasmoid.configuration.enableInmetForecast)
+        ? "INMET · Open-Meteo"
+        : "Open-Meteo"
 
     readonly property bool inPanel: [
         PlasmaCore.Types.TopEdge,
@@ -77,14 +71,19 @@ PlasmoidItem {
     Plasmoid.title: "Clima Brasil"
     Plasmoid.icon: currentIconName
 
-    toolTipMainText: Plasmoid.configuration.cityName + " - " + Plasmoid.configuration.cityUf + " — " + currentTempText
+    toolTipMainText: hasCity
+        ? (Plasmoid.configuration.cityName + " - " + Plasmoid.configuration.cityUf + " — " + currentTempText)
+        : "Clima Brasil"
     toolTipSubText: {
+        if (!hasCity) {
+            return "Clique para escolher um município";
+        }
         var alertPrefix = "";
         if (inmetAlerts.length > 0 && inmetAlerts[0]) {
-            alertPrefix = "⚠ Alerta INMET: " + inmetAlerts[0].title + " (" + inmetAlerts[0].severity + ")\n";
+            alertPrefix = "⚠ " + inmetAlerts[0].title + " (" + inmetAlerts[0].severity + ")\n";
         }
         if (!hasWeather) {
-            return alertPrefix + (errorMessage.length > 0 ? errorMessage : "Carregando dados meteorológicos...");
+            return alertPrefix + (errorMessage.length > 0 ? errorMessage : "Carregando...");
         }
         var c = weatherData.current;
         var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
@@ -97,8 +96,7 @@ PlasmoidItem {
             : "0.0 mm";
         return alertPrefix + currentConditionDesc
             + "\nSensação: " + feels + " · Umidade: " + hum
-            + "\nVento: " + wind + " · Chuva: " + rain
-            + "\nFonte: " + sourceLabel + (lastUpdatedText.length > 0 ? " (" + lastUpdatedText + ")" : "");
+            + "\nVento: " + wind + " · Chuva: " + rain;
     }
 
     compactRepresentation: CompactRepresentation {
@@ -109,36 +107,66 @@ PlasmoidItem {
         plasmoidItem: root
     }
 
+    function clearData() {
+        root.weatherData = null;
+        root.radarData = null;
+        root.inmetForecast = null;
+        root.inmetAlerts = [];
+        root.inmetForecastOk = false;
+        root.loading = false;
+        root.radarLoading = false;
+        root.inmetForecastLoading = false;
+        root.inmetAlertsLoading = false;
+        root.errorMessage = "";
+        root.radarError = "";
+        root.lastUpdatedText = "";
+    }
+
     function refreshWeather() {
+        if (!root.hasCity) {
+            clearData();
+            return;
+        }
+        var reqIbge = String(Plasmoid.configuration.cityIbge || "");
         root.loading = true;
         root.errorMessage = "";
 
         var cfg = {
-            cityIbge: Plasmoid.configuration.cityIbge,
+            cityIbge: reqIbge,
             cityName: Plasmoid.configuration.cityName,
             cityUf: Plasmoid.configuration.cityUf,
             latitude: Plasmoid.configuration.latitude,
-            longitude: Plasmoid.configuration.longitude,
-            customEndpointUrl: Plasmoid.configuration.customEndpointUrl
+            longitude: Plasmoid.configuration.longitude
         };
 
         WeatherProvider.fetchWeather(
             cfg,
             function(data) {
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
+                }
                 root.weatherData = data;
                 root.lastUpdatedText = data.updatedAt || "";
-                root.fallbackNotice = data.fallbackNotice || "";
                 root.errorMessage = "";
                 root.loading = false;
             },
             function(errMsg) {
-                root.errorMessage = errMsg || "Não foi possível atualizar a previsão.";
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
+                }
+                root.errorMessage = errMsg || "Não foi possível atualizar.";
                 root.loading = false;
             }
         );
     }
 
     function refreshRadar() {
+        if (!root.hasCity) {
+            root.radarData = null;
+            root.radarError = "";
+            root.radarLoading = false;
+            return;
+        }
         root.radarLoading = true;
         root.radarError = "";
 
@@ -149,13 +177,22 @@ PlasmoidItem {
                 root.radarLoading = false;
             },
             function(errMsg) {
-                root.radarError = errMsg || "Não foi possível carregar o radar.";
+                root.radarError = errMsg || "Radar indisponível.";
                 root.radarLoading = false;
             }
         );
     }
 
     function refreshInmet(forceAlerts) {
+        if (!root.hasCity) {
+            root.inmetForecast = null;
+            root.inmetForecastOk = false;
+            root.inmetAlerts = [];
+            root.inmetForecastLoading = false;
+            root.inmetAlertsLoading = false;
+            return;
+        }
+
         var reqIbge = String(Plasmoid.configuration.cityIbge || "");
 
         if (Plasmoid.configuration.enableInmetForecast) {
@@ -210,6 +247,10 @@ PlasmoidItem {
     }
 
     function refreshAll(forceAlerts) {
+        if (!root.hasCity) {
+            clearData();
+            return;
+        }
         refreshWeather();
         refreshRadar();
         refreshInmet(Boolean(forceAlerts));
@@ -221,7 +262,7 @@ PlasmoidItem {
         }
         Plasmoid.configuration.cityIbge = String(cityObj.ibge);
         Plasmoid.configuration.cityName = String(cityObj.name);
-        Plasmoid.configuration.cityUf = String(cityObj.uf || "PR");
+        Plasmoid.configuration.cityUf = String(cityObj.uf || "");
         Plasmoid.configuration.latitude = Number(cityObj.lat);
         Plasmoid.configuration.longitude = Number(cityObj.lon);
     }
@@ -230,7 +271,7 @@ PlasmoidItem {
         id: refreshTimer
         interval: Math.max(5, Plasmoid.configuration.refreshMinutes) * 60000
         repeat: true
-        running: true
+        running: root.hasCity
         onTriggered: root.refreshAll(true)
     }
 
@@ -256,9 +297,6 @@ PlasmoidItem {
             configDebounceTimer.restart();
         }
         function onLongitudeChanged() {
-            configDebounceTimer.restart();
-        }
-        function onCustomEndpointUrlChanged() {
             configDebounceTimer.restart();
         }
         function onEnableInmetForecastChanged() {

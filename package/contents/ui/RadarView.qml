@@ -21,6 +21,7 @@ Item {
     property int currentFrameIndex: -1
     property bool isPlaying: false
 
+    readonly property bool hasCity: plasmoidItem ? plasmoidItem.hasCity : false
     readonly property var radarData: plasmoidItem ? plasmoidItem.radarData : null
     readonly property var frames: radarData && radarData.frames ? radarData.frames : []
     readonly property string radarHost: radarData && radarData.host ? radarData.host : ""
@@ -126,7 +127,7 @@ Item {
                         asynchronous: true
                         cache: true
                         smooth: true
-                        source: root.validTileY(ty, root.zoomLevel)
+                        source: root.hasCity && root.validTileY(ty, root.zoomLevel)
                             ? root.basemapBaseUrl + root.zoomLevel + "/" + tx + "/" + ty + ".png"
                             : ""
                     }
@@ -148,7 +149,7 @@ Item {
                         asynchronous: true
                         cache: true
                         smooth: true
-                        source: (root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.zoomLevel))
+                        source: (root.hasCity && root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.zoomLevel))
                             ? root.radarHost + root.activeFrame.path + "/256/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
                             : ""
                     }
@@ -330,7 +331,10 @@ Item {
                 checked: root.zoomLevel === 4
                 leftPadding: 8
                 rightPadding: 8
-                onClicked: root.zoomLevel = 4
+                onClicked: {
+                    root.zoomLevel = 4;
+                    Plasmoid.configuration.radarZoom = 4;
+                }
             }
 
             PlasmaComponents3.Button {
@@ -339,7 +343,10 @@ Item {
                 checked: root.zoomLevel === 6
                 leftPadding: 8
                 rightPadding: 8
-                onClicked: root.zoomLevel = 6
+                onClicked: {
+                    root.zoomLevel = 6;
+                    Plasmoid.configuration.radarZoom = 6;
+                }
             }
 
             PlasmaComponents3.Button {
@@ -348,7 +355,10 @@ Item {
                 checked: root.zoomLevel === 8
                 leftPadding: 8
                 rightPadding: 8
-                onClicked: root.zoomLevel = 8
+                onClicked: {
+                    root.zoomLevel = 8;
+                    Plasmoid.configuration.radarZoom = 8;
+                }
             }
 
             Item { Layout.fillWidth: true }

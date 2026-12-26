@@ -231,12 +231,13 @@ Item {
                                     }
 
                                     PlasmaComponents3.Label {
+                                        visible: Boolean(modelData.start && modelData.end)
                                         Layout.fillWidth: true
                                         opacity: 0.78
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                                         text: (modelData.start && modelData.end)
-                                            ? "INMET · " + modelData.start + " → " + modelData.end
-                                            : "INMET"
+                                            ? (modelData.start + " – " + modelData.end)
+                                            : ""
                                     }
                                 }
                             }
@@ -259,7 +260,7 @@ Item {
                                     spacing: 2
 
                                     PlasmaComponents3.Label {
-                                        text: "Riscos potenciais:"
+                                        text: "Riscos"
                                         font.bold: true
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                                     }
@@ -282,7 +283,7 @@ Item {
                                     spacing: 2
 
                                     PlasmaComponents3.Label {
-                                        text: "Instruções:"
+                                        text: "Instruções"
                                         font.bold: true
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                                     }
@@ -301,7 +302,7 @@ Item {
 
                                 PlasmaComponents3.Button {
                                     icon.name: "internet-services"
-                                    text: "Ver no INMET"
+                                    text: "Abrir no INMET"
                                     onClicked: Qt.openUrlExternally(WeatherProvider.inmetAlertsUrl())
                                 }
                             }
@@ -567,28 +568,9 @@ Item {
                         spacing: Kirigami.Units.smallSpacing
 
                         PlasmaComponents3.Label {
-                            text: "Previsão Oficial · INMET"
+                            text: "INMET · Hoje"
                             font.bold: true
                             opacity: 0.88
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Rectangle {
-                            radius: 3
-                            color: Qt.rgba(Kirigami.Theme.highlightColor.r,
-                                           Kirigami.Theme.highlightColor.g,
-                                           Kirigami.Theme.highlightColor.b, 0.2)
-                            implicitHeight: inmetTodayTag.implicitHeight + 4
-                            implicitWidth: inmetTodayTag.implicitWidth + 8
-
-                            PlasmaComponents3.Label {
-                                id: inmetTodayTag
-                                anchors.centerIn: parent
-                                text: "Hoje"
-                                font.bold: true
-                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
-                            }
                         }
                     }
 
@@ -720,7 +702,7 @@ Item {
                 spacing: Kirigami.Units.smallSpacing
 
                 PlasmaComponents3.Label {
-                    text: "Próximos 7 dias"
+                    text: "7 dias"
                     font.bold: true
                     opacity: 0.85
                 }
