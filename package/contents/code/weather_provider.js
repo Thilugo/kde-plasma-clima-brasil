@@ -1,0 +1,587 @@
+.pragma library
+
+var WEEKDAYS_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+var DEFAULT_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
+var INMET_ALERTS_TTL_MS = 600000;
+var _inmetAlertsCache = { fetchedAt: 0, raw: null };
+
+function ddmmyyyyToIso(dateStr) {
+    if (!dateStr || typeof dateStr !== "string") {
+        return "";
+    }
+    var parts = dateStr.trim().split("/");
+    if (parts.length !== 3) {
+        return dateStr;
+    }
+    return parts[2] + "-" + pad2(parseInt(parts[1], 10)) + "-" + pad2(parseInt(parts[0], 10));
+}
+
+function formatInmetDateTime(str) {
+    if (!str || typeof str !== "string") {
+        return "";
+    }
+    var s = str.trim();
+    if (s.length >= 16 && s.charAt(4) === "-") {
+        return s.slice(8, 10) + "/" + s.slice(5, 7) + " " + s.slice(11, 16);
+    }
+    return s;
+}
+
+function parsePythonStringList(rawVal) {
+    if (Array.isArray(rawVal)) {
+        var arr = [];
+        for (var a = 0; a < rawVal.length; a++) {
+            var item = String(rawVal[a] || "").trim();
+            if (item.length > 0) {
+                arr.push(item);
+            }
+        }
+        return arr;
+    }
+    if (!rawVal || typeof rawVal !== "string") {
+        return [];
+    }
+    var s = rawVal.trim();
+    if (s.length === 0) {
+        return [];
+    }
+    var out = [];
+    var re = /(['"])((?:\\.|(?!\1).)*)\1/g;
+    var match;
+    while ((match = re.exec(s)) !== null) {
+        var cleaned = match[2]
+            .replace(/\\'/g, "'")
+            .replace(/\\"/g, "\"")
+            .replace(/\\\\/g, "\\")
+            .trim();
+        if (cleaned.length > 0) {
+            out.push(cleaned);
+        }
+    }
+    if (out.length === 0) {
+        var fallback = s.replace(/^\[|\]$/g, "").trim();
+        if (fallback.length > 0) {
+            out.push(fallback);
+        }
+    }
+    return out;
+}
+
+function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+}
+
+function formatCurrentTime(dateObj) {
+    var d = dateObj || new Date();
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+
+function parseIsoDateLocal(dateStr) {
+    if (!dateStr || typeof dateStr !== "string") {
+        return new Date();
+    }
+    var parts = dateStr.slice(0, 10).split("-");
+    if (parts.length !== 3) {
+        return new Date();
+    }
+    return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+}
+
+function getDayLabel(dateStr, index) {
+    if (index === 0) {
+        return "Hoje";
+    }
+    if (index === 1) {
+        return "Amanhã";
+    }
+    var d = parseIsoDateLocal(dateStr);
+    return WEEKDAYS_PT[d.getDay()];
+}
+
+function buildOpenMeteoUrl(lat, lon) {
+    return "https://api.open-meteo.com/v1/forecast"
+        + "?latitude=" + encodeURIComponent(String(lat))
+        + "&longitude=" + encodeURIComponent(String(lon))
+        + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure"
+        + "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day"
+        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
+        + "&timezone=auto"
+        + "&forecast_days=7";
+}
+
+function buildCustomUrl(template, config) {
+    return template
+        .replace(/\{ibge\}/g, encodeURIComponent(String(config.cityIbge || "")))
+        .replace(/\{uf\}/g, encodeURIComponent(String(config.cityUf || "")))
+        .replace(/\{lat\}/g, encodeURIComponent(String(config.latitude || 0)))
+        .replace(/\{lon\}/g, encodeURIComponent(String(config.longitude || 0)));
+}
+
+function parseOpenMeteoResponse(raw, sourceLabel) {
+    if (!raw || !raw.current) {
+        throw new Error("Resposta meteorológica inválida");
+    }
+
+    var c = raw.current;
+    var current = {
+        time: c.time || "",
+        temperature: c.temperature_2m,
+        feelsLike: c.apparent_temperature,
+        humidity: c.relative_humidity_2m,
+        precipitation: c.precipitation,
+        weatherCode: c.weather_code,
+        isDay: c.is_day !== undefined ? c.is_day : 1,
+        windSpeed: c.wind_speed_10m,
+        windDirection: c.wind_direction_10m,
+        pressure: c.surface_pressure
+    };
+
+    var hourly = [];
+    if (raw.hourly && Array.isArray(raw.hourly.time)) {
+        var times = raw.hourly.time;
+        var currentHourPrefix = (c.time || "").slice(0, 13);
+        var startIdx = 0;
+        if (currentHourPrefix.length === 13) {
+            for (var i = 0; i < times.length; i++) {
+                if (times[i] && times[i].slice(0, 13) >= currentHourPrefix) {
+                    startIdx = i;
+                    break;
+                }
+            }
+        }
+        var endIdx = Math.min(times.length, startIdx + 12);
+        for (var h = startIdx; h < endIdx; h++) {
+            var t = times[h] || "";
+            var label = h === startIdx ? "Agora" : t.slice(11, 16);
+            hourly.push({
+                time: t,
+                label: label,
+                temperature: raw.hourly.temperature_2m ? raw.hourly.temperature_2m[h] : null,
+                precipProb: raw.hourly.precipitation_probability ? raw.hourly.precipitation_probability[h] : 0,
+                precipitation: raw.hourly.precipitation ? raw.hourly.precipitation[h] : 0,
+                weatherCode: raw.hourly.weather_code ? raw.hourly.weather_code[h] : 0,
+                isDay: raw.hourly.is_day ? raw.hourly.is_day[h] : 1
+            });
+        }
+    }
+
+    var daily = [];
+    if (raw.daily && Array.isArray(raw.daily.time)) {
+        var count = Math.min(7, raw.daily.time.length);
+        for (var d = 0; d < count; d++) {
+            var dateStr = raw.daily.time[d];
+            var dt = parseIsoDateLocal(dateStr);
+            daily.push({
+                date: dateStr,
+                dayLabel: getDayLabel(dateStr, d),
+                dateShort: pad2(dt.getDate()) + "/" + pad2(dt.getMonth() + 1),
+                weatherCode: raw.daily.weather_code ? raw.daily.weather_code[d] : 0,
+                tempMax: raw.daily.temperature_2m_max ? raw.daily.temperature_2m_max[d] : null,
+                tempMin: raw.daily.temperature_2m_min ? raw.daily.temperature_2m_min[d] : null,
+                precipSum: raw.daily.precipitation_sum ? raw.daily.precipitation_sum[d] : 0,
+                precipProb: raw.daily.precipitation_probability_max ? raw.daily.precipitation_probability_max[d] : 0,
+                windMax: raw.daily.wind_speed_10m_max ? raw.daily.wind_speed_10m_max[d] : null
+            });
+        }
+    }
+
+    return {
+        source: sourceLabel || "Open-Meteo",
+        updatedAt: formatCurrentTime(new Date()),
+        timezoneAbbreviation: raw.timezone_abbreviation || "",
+        current: current,
+        hourly: hourly,
+        daily: daily
+    };
+}
+
+function normalizeCustomResponse(raw) {
+    if (!raw) {
+        throw new Error("JSON vazio");
+    }
+    if (raw.current && raw.current.temperature !== undefined) {
+        return {
+            source: raw.source || "SIMEPAR (API)",
+            updatedAt: raw.updatedAt || formatCurrentTime(new Date()),
+            current: raw.current,
+            hourly: Array.isArray(raw.hourly) ? raw.hourly : [],
+            daily: Array.isArray(raw.daily) ? raw.daily : []
+        };
+    }
+    return parseOpenMeteoResponse(raw, "SIMEPAR (API)");
+}
+
+function httpGetJson(url, timeoutMs, onSuccess, onError) {
+    var xhr = new XMLHttpRequest();
+    xhr.timeout = timeoutMs || 15000;
+    xhr.open("GET", url, true);
+    xhr.setRequestHeader("User-Agent", DEFAULT_USER_AGENT);
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== XMLHttpRequest.DONE) {
+            return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+                var parsed = JSON.parse(xhr.responseText);
+                onSuccess(parsed);
+            } catch (e) {
+                onError("Erro ao interpretar resposta JSON: " + e.message);
+            }
+        } else {
+            onError("Falha na requisição (HTTP " + xhr.status + ")");
+        }
+    };
+    xhr.ontimeout = function() {
+        onError("Tempo esgotado ao consultar o serviço.");
+    };
+    xhr.onerror = function() {
+        onError("Sem conexão com o serviço.");
+    };
+    xhr.send();
+}
+
+function fetchOpenMeteo(config, onSuccess, onError) {
+    var url = buildOpenMeteoUrl(config.latitude, config.longitude);
+    httpGetJson(url, 15000, function(raw) {
+        try {
+            var data = parseOpenMeteoResponse(raw, "Open-Meteo");
+            onSuccess(data);
+        } catch (e) {
+            onError(e.message || "Erro ao processar dados do Open-Meteo.");
+        }
+    }, onError);
+}
+
+function fetchWeather(config, onSuccess, onError) {
+    var customTemplate = (config.customEndpointUrl || "").trim();
+    if (customTemplate.length > 0) {
+        var customUrl = buildCustomUrl(customTemplate, config);
+        httpGetJson(customUrl, 12000, function(raw) {
+            try {
+                var data = normalizeCustomResponse(raw);
+                onSuccess(data);
+            } catch (e) {
+                fetchOpenMeteo(config, function(fallbackData) {
+                    fallbackData.fallbackNotice = "Endpoint personalizado inválido; usando Open-Meteo.";
+                    onSuccess(fallbackData);
+                }, onError);
+            }
+        }, function() {
+            fetchOpenMeteo(config, function(fallbackData) {
+                fallbackData.fallbackNotice = "Endpoint personalizado indisponível; usando Open-Meteo.";
+                onSuccess(fallbackData);
+            }, onError);
+        });
+        return;
+    }
+
+    fetchOpenMeteo(config, onSuccess, onError);
+}
+
+function fetchRadar(onSuccess, onError) {
+    var url = "https://api.rainviewer.com/public/weather-maps.json";
+    httpGetJson(url, 15000, function(raw) {
+        if (!raw || !raw.host || !raw.radar) {
+            onError("Dados de radar indisponíveis.");
+            return;
+        }
+        var past = Array.isArray(raw.radar.past) ? raw.radar.past : [];
+        var nowcast = Array.isArray(raw.radar.nowcast) ? raw.radar.nowcast : [];
+        var frames = [];
+        for (var i = 0; i < past.length; i++) {
+            frames.push({
+                time: past[i].time,
+                path: past[i].path,
+                isNowcast: false
+            });
+        }
+        for (var j = 0; j < nowcast.length; j++) {
+            frames.push({
+                time: nowcast[j].time,
+                path: nowcast[j].path,
+                isNowcast: true
+            });
+        }
+        if (frames.length === 0) {
+            onError("Nenhum quadro de radar disponível no momento.");
+            return;
+        }
+        onSuccess({
+            host: raw.host,
+            generated: raw.generated || 0,
+            frames: frames
+        });
+    }, onError);
+}
+
+function latLonToTile(lat, lon, zoom) {
+    var n = Math.pow(2, zoom);
+    var safeLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+    var latRad = safeLat * Math.PI / 180.0;
+    var x = ((lon + 180.0) / 360.0) * n;
+    var y = ((1.0 - Math.log(Math.tan(latRad) + 1.0 / Math.cos(latRad)) / Math.PI) / 2.0) * n;
+    var tileX = Math.floor(x);
+    var tileY = Math.floor(y);
+    return {
+        tileX: tileX,
+        tileY: tileY,
+        fracX: x - tileX,
+        fracY: y - tileY
+    };
+}
+
+function simeparCityUrl(ibge) {
+    var code = String(ibge || "4106902").trim();
+    return "https://www.simepar.br/prognozweb/simepar/forecast_by_counties/" + encodeURIComponent(code);
+}
+
+function simeparRadarUrl() {
+    return "https://www.simepar.br/simepar/radar";
+}
+
+function officialForecastUrl(ibge, uf) {
+    var code = String(ibge || "4106902").trim();
+    if (String(uf || "").toUpperCase() === "PR") {
+        return simeparCityUrl(code);
+    }
+    return "https://previsao.inmet.gov.br/" + encodeURIComponent(code);
+}
+
+function officialForecastLabel(uf) {
+    return String(uf || "").toUpperCase() === "PR" ? "SIMEPAR" : "INMET";
+}
+
+function officialRadarUrl(uf) {
+    if (String(uf || "").toUpperCase() === "PR") {
+        return simeparRadarUrl();
+    }
+    return "https://redemet.decea.mil.br";
+}
+
+function officialRadarLabel(uf) {
+    return String(uf || "").toUpperCase() === "PR" ? "Radar SIMEPAR" : "Radar REDEMET";
+}
+
+function inmetAlertsUrl() {
+    return "https://alertas2.inmet.gov.br/";
+}
+
+function _extractInmetPeriod(obj, key, label) {
+    if (!obj || typeof obj !== "object") {
+        return null;
+    }
+    return {
+        key: key,
+        label: label,
+        resumo: obj.resumo ? String(obj.resumo).trim() : "",
+        tempMax: obj.temp_max !== undefined && obj.temp_max !== null ? Number(obj.temp_max) : null,
+        tempMin: obj.temp_min !== undefined && obj.temp_min !== null ? Number(obj.temp_min) : null,
+        humidityMax: obj.umidade_max !== undefined && obj.umidade_max !== null ? Number(obj.umidade_max) : null,
+        humidityMin: obj.umidade_min !== undefined && obj.umidade_min !== null ? Number(obj.umidade_min) : null,
+        windDir: obj.dir_vento ? String(obj.dir_vento).trim() : "",
+        windInt: obj.int_vento ? String(obj.int_vento).trim() : ""
+    };
+}
+
+function parseInmetForecast(raw, ibge) {
+    var code = String(ibge || "").trim();
+    if (!raw || typeof raw !== "object" || !raw[code] || typeof raw[code] !== "object") {
+        throw new Error("Previsão INMET indisponível para o município.");
+    }
+
+    var cityObj = raw[code];
+    var keys = Object.keys(cityObj);
+    var entries = [];
+    for (var i = 0; i < keys.length; i++) {
+        var iso = ddmmyyyyToIso(keys[i]);
+        if (iso.length > 0 && cityObj[keys[i]] && typeof cityObj[keys[i]] === "object") {
+            entries.push({ origKey: keys[i], iso: iso, data: cityObj[keys[i]] });
+        }
+    }
+    entries.sort(function(a, b) {
+        return a.iso < b.iso ? -1 : (a.iso > b.iso ? 1 : 0);
+    });
+
+    if (entries.length === 0) {
+        throw new Error("Nenhum dia encontrado na previsão do INMET.");
+    }
+
+    var todayPeriods = [];
+    var sunrise = "";
+    var sunset = "";
+    var season = "";
+    var byIsoDate = {};
+
+    var periodDefs = [
+        { key: "manha", label: "Manhã" },
+        { key: "tarde", label: "Tarde" },
+        { key: "noite", label: "Noite" }
+    ];
+
+    var firstDay = entries[0].data;
+    var hasPeriods = Boolean(firstDay.manha || firstDay.tarde || firstDay.noite);
+    if (hasPeriods) {
+        for (var p = 0; p < periodDefs.length; p++) {
+            var pd = periodDefs[p];
+            var pObj = firstDay[pd.key];
+            if (pObj && typeof pObj === "object") {
+                var extracted = _extractInmetPeriod(pObj, pd.key, pd.label);
+                if (extracted && extracted.resumo.length > 0) {
+                    todayPeriods.push(extracted);
+                }
+                if (sunrise.length === 0 && pObj.nascer) {
+                    sunrise = String(pObj.nascer).trim();
+                }
+                if (sunset.length === 0 && pObj.ocaso) {
+                    sunset = String(pObj.ocaso).trim();
+                }
+                if (season.length === 0 && pObj.estacao) {
+                    season = String(pObj.estacao).trim();
+                }
+            }
+        }
+    } else {
+        var flatPeriod = _extractInmetPeriod(firstDay, "dia", "Dia");
+        if (flatPeriod && flatPeriod.resumo.length > 0) {
+            todayPeriods.push(flatPeriod);
+        }
+        if (firstDay.nascer) {
+            sunrise = String(firstDay.nascer).trim();
+        }
+        if (firstDay.ocaso) {
+            sunset = String(firstDay.ocaso).trim();
+        }
+        if (firstDay.estacao) {
+            season = String(firstDay.estacao).trim();
+        }
+    }
+
+    for (var d = 0; d < entries.length; d++) {
+        var dayData = entries[d].data;
+        var chosen = dayData.tarde || dayData.manha || dayData.noite || dayData;
+        var parsedDay = _extractInmetPeriod(chosen, "dia", "Dia");
+        if (parsedDay && parsedDay.resumo.length > 0) {
+            byIsoDate[entries[d].iso] = parsedDay;
+        }
+    }
+
+    return {
+        updatedAt: formatCurrentTime(new Date()),
+        sunrise: sunrise,
+        sunset: sunset,
+        season: season,
+        todayPeriods: todayPeriods,
+        byIsoDate: byIsoDate
+    };
+}
+
+function fetchInmetForecast(ibge, onSuccess, onError) {
+    var code = String(ibge || "").trim();
+    if (code.length === 0) {
+        onError("Código IBGE inválido.");
+        return;
+    }
+    var url = "https://apiprevmet3.inmet.gov.br/previsao/" + encodeURIComponent(code);
+    httpGetJson(url, 15000, function(raw) {
+        try {
+            var parsed = parseInmetForecast(raw, code);
+            onSuccess(parsed);
+        } catch (e) {
+            onError(e.message || "Erro ao processar previsão do INMET.");
+        }
+    }, onError);
+}
+
+function _alertSeverityMeta(severityText) {
+    var s = String(severityText || "").toLowerCase();
+    if (s.indexOf("grande perigo") !== -1) {
+        return { rank: 3, color: "#dc2626" };
+    }
+    if (s.indexOf("perigo") !== -1 && s.indexOf("potencial") === -1) {
+        return { rank: 2, color: "#f97316" };
+    }
+    return { rank: 1, color: "#eab308" };
+}
+
+function filterInmetAlerts(raw, ibge) {
+    var code = String(ibge || "").trim();
+    if (!raw || typeof raw !== "object" || code.length === 0) {
+        return [];
+    }
+
+    var seen = {};
+    var results = [];
+    var buckets = [
+        { list: Array.isArray(raw.hoje) ? raw.hoje : [], isToday: true },
+        { list: Array.isArray(raw.futuro) ? raw.futuro : [], isToday: false }
+    ];
+
+    for (var b = 0; b < buckets.length; b++) {
+        var bucket = buckets[b];
+        for (var i = 0; i < bucket.list.length; i++) {
+            var item = bucket.list[i];
+            if (!item || item.encerrado === true) {
+                continue;
+            }
+            var geo = "," + String(item.geocodes || "").replace(/\s+/g, "") + ",";
+            if (geo.indexOf("," + code + ",") === -1) {
+                continue;
+            }
+            var alertId = String(item.id_aviso !== undefined && item.id_aviso !== null ? item.id_aviso : item.id);
+            if (seen[alertId]) {
+                continue;
+            }
+            seen[alertId] = true;
+
+            var severity = item.severidade ? String(item.severidade).trim() : "Perigo Potencial";
+            var meta = _alertSeverityMeta(severity);
+            var startRaw = item.inicio ? String(item.inicio).trim() : "";
+            var endRaw = item.fim ? String(item.fim).trim() : "";
+
+            results.push({
+                id: alertId,
+                isToday: bucket.isToday,
+                title: item.descricao ? String(item.descricao).trim() : "Aviso Meteorológico",
+                severity: severity,
+                severityRank: meta.rank,
+                color: meta.color,
+                startRaw: startRaw,
+                start: formatInmetDateTime(startRaw),
+                end: formatInmetDateTime(endRaw),
+                risks: parsePythonStringList(item.riscos),
+                instructions: parsePythonStringList(item.instrucoes)
+            });
+        }
+    }
+
+    results.sort(function(a, b) {
+        if (a.isToday !== b.isToday) {
+            return a.isToday ? -1 : 1;
+        }
+        if (a.severityRank !== b.severityRank) {
+            return b.severityRank - a.severityRank;
+        }
+        return a.startRaw < b.startRaw ? -1 : (a.startRaw > b.startRaw ? 1 : 0);
+    });
+
+    return results;
+}
+
+function fetchInmetAlerts(ibge, forceRefresh, onSuccess, onError) {
+    var now = Date.now();
+    if (!forceRefresh && _inmetAlertsCache.raw !== null && (now - _inmetAlertsCache.fetchedAt) < INMET_ALERTS_TTL_MS) {
+        onSuccess(filterInmetAlerts(_inmetAlertsCache.raw, ibge));
+        return;
+    }
+
+    var url = "https://apiprevmet3.inmet.gov.br/avisos/ativos";
+    httpGetJson(url, 18000, function(raw) {
+        if (!raw || typeof raw !== "object") {
+            onError("Resposta de alertas do INMET inválida.");
+            return;
+        }
+        _inmetAlertsCache = { fetchedAt: Date.now(), raw: raw };
+        onSuccess(filterInmetAlerts(raw, ibge));
+    }, onError);
+}

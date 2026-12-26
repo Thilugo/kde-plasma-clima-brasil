@@ -1,0 +1,6 @@
+*~
+*.swp
+*.bak
+.DS_Store
+*.plasmoid
+__pycache__/

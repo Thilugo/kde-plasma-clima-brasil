@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+
+    <group name="General">
+        <entry name="cityIbge" type="String">
+            <default>4106902</default>
+        </entry>
+        <entry name="cityName" type="String">
+            <default>Curitiba</default>
+        </entry>
+        <entry name="cityUf" type="String">
+            <default>PR</default>
+        </entry>
+        <entry name="latitude" type="Double">
+            <default>-25.4284</default>
+        </entry>
+        <entry name="longitude" type="Double">
+            <default>-49.2733</default>
+        </entry>
+        <entry name="refreshMinutes" type="Int">
+            <default>15</default>
+        </entry>
+        <entry name="showTempInPanel" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="radarZoom" type="Int">
+            <default>6</default>
+        </entry>
+        <entry name="customEndpointUrl" type="String">
+            <default></default>
+        </entry>
+        <entry name="enableInmetForecast" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="enableInmetAlerts" type="Bool">
+            <default>true</default>
+        </entry>
+    </group>
+</kcfg>
