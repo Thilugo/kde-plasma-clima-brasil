@@ -4,6 +4,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
+import "../code/brasil_airports.js" as BrasilAirports
 import "../code/weather_codes.js" as WeatherCodes
 import "../code/weather_provider.js" as WeatherProvider
 
@@ -14,8 +15,10 @@ PlasmoidItem {
     property var radarData: null
     property var inmetForecast: null
     property var inmetAlerts: []
+    property var metarData: null
     property bool loading: false
     property bool radarLoading: false
+    property bool metarLoading: false
     property bool inmetForecastLoading: false
     property bool inmetAlertsLoading: false
     property bool inmetForecastOk: false
@@ -46,10 +49,13 @@ PlasmoidItem {
     }
 
     readonly property bool hasWeather: weatherData !== null && weatherData.current !== undefined
+    readonly property bool hasMetar: metarData !== null
+        && metarData.temperature !== null
+        && metarData.temperature !== undefined
     readonly property bool hasInmet: inmetForecast !== null
         && inmetForecast.todayPeriods !== undefined
         && inmetForecast.todayPeriods.length > 0
-    readonly property bool hasAnyData: hasInmet || hasWeather
+    readonly property bool hasAnyData: hasInmet || hasMetar || hasWeather
     readonly property var activeInmetPeriod: hasInmet
         ? WeatherProvider.getCurrentInmetPeriod(inmetForecast.todayPeriods)
         : null
@@ -57,7 +63,7 @@ PlasmoidItem {
         ? Boolean(weatherData.current.isDay)
         : (new Date().getHours() >= 6 && new Date().getHours() < 18)
 
-    readonly property string errorMessage: (!hasAnyData && !loading && !inmetForecastLoading)
+    readonly property string errorMessage: (!hasAnyData && !loading && !inmetForecastLoading && !metarLoading)
         ? (inmetError.length > 0 ? inmetError : openMeteoError)
         : ""
 
@@ -84,10 +90,17 @@ PlasmoidItem {
         if (hasWeather) {
             return WeatherCodes.getWeatherDescription(weatherData.current.weatherCode);
         }
+        if (hasMetar) {
+            return "Observação METAR (" + metarData.icao + ")";
+        }
         return "Carregando...";
     }
 
+    // Current temperature priority: nearby airport METAR (REDEMET/DECEA <= 50 km) -> Open-Meteo -> INMET max
     readonly property string currentTempText: {
+        if (hasMetar) {
+            return Math.round(metarData.temperature) + "°";
+        }
         if (hasWeather && weatherData.current.temperature !== null && weatherData.current.temperature !== undefined) {
             return Math.round(weatherData.current.temperature) + "°";
         }
@@ -98,13 +111,17 @@ PlasmoidItem {
     }
 
     readonly property string sourceLabel: {
-        if (inmetForecastOk && hasWeather) {
-            return "INMET · Open-Meteo";
-        }
+        var parts = [];
         if (inmetForecastOk) {
-            return "INMET";
+            parts.push("INMET");
         }
-        return "Open-Meteo (fallback)";
+        if (hasMetar) {
+            parts.push("METAR " + metarData.icao);
+        }
+        if (hasWeather) {
+            parts.push(parts.length === 0 ? "Open-Meteo (fallback)" : "Open-Meteo");
+        }
+        return parts.length > 0 ? parts.join(" · ") : "INMET · Open-Meteo";
     }
 
     readonly property bool inPanel: [
@@ -134,25 +151,32 @@ PlasmoidItem {
         if (!hasAnyData) {
             return alertPrefix + (errorMessage.length > 0 ? errorMessage : "Carregando...");
         }
-        if (hasWeather) {
-            var c = weatherData.current;
-            var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
-            var hum = (c.humidity !== null && c.humidity !== undefined) ? Math.round(c.humidity) + "%" : "--";
-            var wind = (c.windSpeed !== null && c.windSpeed !== undefined)
-                ? Math.round(c.windSpeed) + " km/h " + WeatherCodes.windDirectionToCardinal(c.windDirection)
-                : "--";
-            var rain = (c.precipitation !== null && c.precipitation !== undefined)
-                ? c.precipitation.toFixed(1) + " mm"
-                : "0.0 mm";
-            return alertPrefix + currentConditionDesc
-                + "\nSensação: " + feels + " · Umidade: " + hum
-                + "\nVento: " + wind + " · Chuva: " + rain;
+
+        var c = hasWeather ? weatherData.current : null;
+        var humVal = (hasMetar && metarData.humidity !== null)
+            ? Math.round(metarData.humidity) + "%"
+            : (c && c.humidity !== null && c.humidity !== undefined ? Math.round(c.humidity) + "%" : "--");
+        var windVal = "--";
+        if (hasMetar && metarData.windSpeed !== null) {
+            windVal = Math.round(metarData.windSpeed) + " km/h"
+                + (metarData.windDirection !== null ? " " + WeatherCodes.windDirectionToCardinal(metarData.windDirection) : (metarData.windVariable ? " VRB" : ""));
+        } else if (c && c.windSpeed !== null && c.windSpeed !== undefined) {
+            windVal = Math.round(c.windSpeed) + " km/h " + WeatherCodes.windDirectionToCardinal(c.windDirection);
         }
-        var p = activeInmetPeriod;
-        var minMax = (p && p.tempMin !== null && p.tempMax !== null)
-            ? "\nMín: " + Math.round(p.tempMin) + "°C · Máx: " + Math.round(p.tempMax) + "°C"
-            : "";
-        return alertPrefix + currentConditionDesc + minMax;
+
+        var lines = [alertPrefix + currentConditionDesc];
+        if (hasMetar) {
+            lines.push("Aeroporto " + metarData.icao + " (" + Math.round(metarData.distanceKm) + " km) · Umidade: " + humVal);
+            lines.push("Vento: " + windVal + (metarData.pressure !== null ? " · " + metarData.pressure + " hPa" : ""));
+        } else if (c) {
+            var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
+            var rain = (c.precipitation !== null && c.precipitation !== undefined) ? c.precipitation.toFixed(1) + " mm" : "0.0 mm";
+            lines.push("Sensação: " + feels + " · Umidade: " + humVal);
+            lines.push("Vento: " + windVal + " · Chuva: " + rain);
+        } else if (activeInmetPeriod && activeInmetPeriod.tempMin !== null && activeInmetPeriod.tempMax !== null) {
+            lines.push("Mín: " + Math.round(activeInmetPeriod.tempMin) + "°C · Máx: " + Math.round(activeInmetPeriod.tempMax) + "°C");
+        }
+        return lines.join("\n");
     }
 
     compactRepresentation: CompactRepresentation {
@@ -168,15 +192,48 @@ PlasmoidItem {
         root.radarData = null;
         root.inmetForecast = null;
         root.inmetAlerts = [];
+        root.metarData = null;
         root.inmetForecastOk = false;
         root.loading = false;
         root.radarLoading = false;
+        root.metarLoading = false;
         root.inmetForecastLoading = false;
         root.inmetAlertsLoading = false;
         root.openMeteoError = "";
         root.inmetError = "";
         root.radarError = "";
         root.lastUpdatedText = "";
+    }
+
+    function refreshMetar() {
+        if (!root.hasCity) {
+            root.metarData = null;
+            root.metarLoading = false;
+            return;
+        }
+        var reqIbge = String(Plasmoid.configuration.cityIbge || "");
+        root.metarLoading = true;
+
+        WeatherProvider.fetchNearestMetar(
+            Plasmoid.configuration.latitude,
+            Plasmoid.configuration.longitude,
+            BrasilAirports,
+            function(data) {
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
+                }
+                root.metarData = data;
+                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.metarLoading = false;
+            },
+            function() {
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
+                }
+                root.metarData = null;
+                root.metarLoading = false;
+            }
+        );
     }
 
     function refreshWeather() {
@@ -308,6 +365,7 @@ PlasmoidItem {
             return;
         }
         refreshInmet(Boolean(forceAlerts));
+        refreshMetar();
         refreshWeather();
         refreshRadar();
     }
@@ -344,6 +402,7 @@ PlasmoidItem {
             root.inmetForecast = null;
             root.inmetForecastOk = false;
             root.inmetAlerts = [];
+            root.metarData = null;
             configDebounceTimer.restart();
         }
         function onCityUfChanged() {

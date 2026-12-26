@@ -187,6 +187,30 @@ function parseOpenMeteoResponse(raw, sourceLabel) {
     };
 }
 
+function httpGetText(url, timeoutMs, onSuccess, onError) {
+    var xhr = new XMLHttpRequest();
+    xhr.timeout = timeoutMs || 12000;
+    xhr.open("GET", url, true);
+    xhr.setRequestHeader("User-Agent", DEFAULT_USER_AGENT);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== XMLHttpRequest.DONE) {
+            return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
+            onSuccess(xhr.responseText);
+        } else {
+            onError("Falha na requisição (HTTP " + xhr.status + ")");
+        }
+    };
+    xhr.ontimeout = function() {
+        onError("Tempo esgotado ao consultar o serviço.");
+    };
+    xhr.onerror = function() {
+        onError("Sem conexão com o serviço.");
+    };
+    xhr.send();
+}
+
 function httpGetJson(url, timeoutMs, onSuccess, onError) {
     var xhr = new XMLHttpRequest();
     xhr.timeout = timeoutMs || 15000;
@@ -620,4 +644,202 @@ function fetchInmetAlerts(ibge, forceRefresh, onSuccess, onError) {
         _inmetAlertsCache = { fetchedAt: Date.now(), raw: raw };
         onSuccess(filterInmetAlerts(raw, ibge));
     }, onError);
+}
+
+var METAR_MAX_AGE_MS = 3 * 3600 * 1000;
+
+function _parseMetarNumber(tok) {
+    if (!tok || typeof tok !== "string") {
+        return null;
+    }
+    var neg = tok.charAt(0) === "M";
+    var num = parseInt(neg ? tok.slice(1) : tok, 10);
+    if (isNaN(num)) {
+        return null;
+    }
+    return neg ? -num : num;
+}
+
+function _parseMetarTimestamp(rawText, metarLine) {
+    var tgMatch = rawText.match(/^(\d{4})\/(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})/);
+    if (tgMatch) {
+        var utcMs = Date.UTC(
+            parseInt(tgMatch[1], 10),
+            parseInt(tgMatch[2], 10) - 1,
+            parseInt(tgMatch[3], 10),
+            parseInt(tgMatch[4], 10),
+            parseInt(tgMatch[5], 10)
+        );
+        var localDate = new Date(utcMs);
+        return {
+            timestampMs: utcMs,
+            observedAt: pad2(localDate.getHours()) + ":" + pad2(localDate.getMinutes())
+        };
+    }
+
+    var zMatch = metarLine.match(/(?:^|\s)(\d{2})(\d{2})(\d{2})Z(?=\s|$)/);
+    if (zMatch) {
+        var now = new Date();
+        var day = parseInt(zMatch[1], 10);
+        var hour = parseInt(zMatch[2], 10);
+        var min = parseInt(zMatch[3], 10);
+        var year = now.getUTCFullYear();
+        var month = now.getUTCMonth();
+        if (day > now.getUTCDate() + 1) {
+            month -= 1;
+            if (month < 0) {
+                month = 11;
+                year -= 1;
+            }
+        }
+        var zMs = Date.UTC(year, month, day, hour, min);
+        var ld = new Date(zMs);
+        return {
+            timestampMs: zMs,
+            observedAt: pad2(ld.getHours()) + ":" + pad2(ld.getMinutes())
+        };
+    }
+
+    return { timestampMs: 0, observedAt: "" };
+}
+
+function parseMetar(rawText, airport) {
+    if (!rawText || typeof rawText !== "string") {
+        return null;
+    }
+    var lines = rawText.trim().split(/\r?\n/);
+    var metarLine = "";
+    for (var i = lines.length - 1; i >= 0; i--) {
+        var ln = lines[i].trim();
+        if (ln.length > 0) {
+            metarLine = ln;
+            break;
+        }
+    }
+    if (metarLine.length < 10) {
+        return null;
+    }
+
+    var tempMatch = metarLine.match(/(?:^|\s)(M?\d{2})\/(M?\d{2})(?=\s|$)/);
+    if (!tempMatch) {
+        return null;
+    }
+    var temperature = _parseMetarNumber(tempMatch[1]);
+    var dewpoint = _parseMetarNumber(tempMatch[2]);
+    if (temperature === null) {
+        return null;
+    }
+
+    var ts = _parseMetarTimestamp(rawText.trim(), metarLine);
+    if (ts.timestampMs > 0) {
+        var ageMs = Date.now() - ts.timestampMs;
+        if (ageMs > METAR_MAX_AGE_MS || ageMs < -3600000) {
+            return null;
+        }
+    }
+
+    var humidity = null;
+    if (dewpoint !== null) {
+        var rh = 100.0 * Math.exp((17.625 * dewpoint) / (243.04 + dewpoint) - (17.625 * temperature) / (243.04 + temperature));
+        humidity = Math.max(0, Math.min(100, Math.round(rh)));
+    }
+
+    var windSpeed = null;
+    var windDirection = null;
+    var windVariable = false;
+    var windMatch = metarLine.match(/(?:^|\s)(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?=\s|$)/);
+    if (windMatch) {
+        var rawSpd = parseInt(windMatch[2], 10);
+        if (!isNaN(rawSpd)) {
+            windSpeed = windMatch[4] === "MPS" ? (rawSpd * 3.6) : (rawSpd * 1.852);
+        }
+        if (windMatch[1] === "VRB") {
+            windVariable = true;
+        } else {
+            var dirNum = parseInt(windMatch[1], 10);
+            if (!isNaN(dirNum)) {
+                windDirection = dirNum;
+            }
+        }
+    }
+
+    var pressure = null;
+    var qnhMatch = metarLine.match(/(?:^|\s)Q(\d{4})(?=\s|$)/);
+    if (qnhMatch) {
+        var qnhVal = parseInt(qnhMatch[1], 10);
+        if (!isNaN(qnhVal)) {
+            pressure = qnhVal;
+        }
+    }
+
+    return {
+        icao: airport ? airport.icao : "",
+        airportName: airport ? airport.name : "",
+        distanceKm: airport ? airport.distanceKm : 0,
+        temperature: temperature,
+        dewpoint: dewpoint,
+        humidity: humidity,
+        windSpeed: windSpeed,
+        windDirection: windDirection,
+        windVariable: windVariable,
+        pressure: pressure,
+        observedAt: ts.observedAt,
+        updatedAt: formatCurrentTime(new Date()),
+        raw: metarLine
+    };
+}
+
+function _fetchAirportMetar(airport, onSuccess, onFail) {
+    var icao = encodeURIComponent(String(airport.icao || "").toUpperCase());
+    var tgftpUrl = "https://tgftp.nws.noaa.gov/data/observations/metar/stations/" + icao + ".TXT";
+    var vatsimUrl = "https://metar.vatsim.net/metar.php?id=" + icao;
+
+    httpGetText(tgftpUrl, 10000, function(txt) {
+        var parsed = parseMetar(txt, airport);
+        if (parsed) {
+            onSuccess(parsed);
+            return;
+        }
+        httpGetText(vatsimUrl, 10000, function(vtxt) {
+            var vparsed = parseMetar(vtxt, airport);
+            if (vparsed) {
+                onSuccess(vparsed);
+            } else {
+                onFail();
+            }
+        }, onFail);
+    }, function() {
+        httpGetText(vatsimUrl, 10000, function(vtxt) {
+            var vparsed = parseMetar(vtxt, airport);
+            if (vparsed) {
+                onSuccess(vparsed);
+            } else {
+                onFail();
+            }
+        }, onFail);
+    });
+}
+
+function fetchNearestMetar(lat, lon, airportsModule, onSuccess, onNotFound) {
+    if (!airportsModule || typeof airportsModule.findNearestAirports !== "function") {
+        onNotFound();
+        return;
+    }
+    var candidates = airportsModule.findNearestAirports(lat, lon, 50.0, 2);
+    if (!candidates || candidates.length === 0) {
+        onNotFound();
+        return;
+    }
+
+    function tryIndex(idx) {
+        if (idx >= candidates.length) {
+            onNotFound();
+            return;
+        }
+        _fetchAirportMetar(candidates[idx], onSuccess, function() {
+            tryIndex(idx + 1);
+        });
+    }
+
+    tryIndex(0);
 }

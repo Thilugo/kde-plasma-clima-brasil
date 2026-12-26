@@ -67,7 +67,7 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.ToolButton {
                     visible: root.hasCity
                     icon.name: "view-refresh"
-                    enabled: root.plasmoidItem ? !(root.plasmoidItem.loading || root.plasmoidItem.radarLoading || root.plasmoidItem.inmetLoading) : false
+                    enabled: root.plasmoidItem ? !(root.plasmoidItem.loading || root.plasmoidItem.radarLoading || root.plasmoidItem.inmetLoading || root.plasmoidItem.metarLoading) : false
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: "Atualizar"
                     onClicked: {
@@ -208,7 +208,7 @@ PlasmaExtras.Representation {
                 }
 
                 PlasmaComponents3.BusyIndicator {
-                    visible: root.plasmoidItem && (root.plasmoidItem.loading || root.plasmoidItem.radarLoading || root.plasmoidItem.inmetLoading)
+                    visible: root.plasmoidItem && (root.plasmoidItem.loading || root.plasmoidItem.radarLoading || root.plasmoidItem.inmetLoading || root.plasmoidItem.metarLoading)
                     running: visible
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small

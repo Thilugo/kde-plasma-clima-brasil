@@ -13,7 +13,7 @@
         "Id": "com.brasil.weather",
         "License": "GPL-3.0-or-later",
         "Name": "Clima Brasil",
-        "Version": "1.1.1",
+        "Version": "1.2.0",
         "Website": "https://github.com/Thilugo/kde-plasma-clima-brasil"
     },
     "X-Plasma-API": "declarativeappletscript",

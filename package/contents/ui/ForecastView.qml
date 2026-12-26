@@ -15,12 +15,14 @@ Item {
     property var plasmoidItem
 
     readonly property var weatherData: plasmoidItem ? plasmoidItem.weatherData : null
+    readonly property var metarData: plasmoidItem ? plasmoidItem.metarData : null
     readonly property var inmetForecast: plasmoidItem ? plasmoidItem.inmetForecast : null
     readonly property var inmetAlerts: plasmoidItem && plasmoidItem.inmetAlerts ? plasmoidItem.inmetAlerts : []
     readonly property var activeInmetPeriod: plasmoidItem ? plasmoidItem.activeInmetPeriod : null
     readonly property bool hasWeather: weatherData !== null && weatherData.current !== undefined
+    readonly property bool hasMetar: plasmoidItem ? plasmoidItem.hasMetar : false
     readonly property bool hasAnyData: plasmoidItem ? plasmoidItem.hasAnyData : false
-    readonly property bool isLoading: plasmoidItem ? (plasmoidItem.loading || plasmoidItem.inmetLoading) : false
+    readonly property bool isLoading: plasmoidItem ? (plasmoidItem.loading || plasmoidItem.inmetLoading || plasmoidItem.metarLoading) : false
     readonly property var currentData: hasWeather ? weatherData.current : null
     readonly property var hourlyList: hasWeather && weatherData.hourly ? weatherData.hourly : []
     readonly property var dailyList: WeatherProvider.mergeDailyForecast(
@@ -394,6 +396,18 @@ Item {
                                 }
 
                                 PlasmaComponents3.Label {
+                                    visible: root.hasMetar
+                                    Layout.fillWidth: true
+                                    opacity: 0.72
+                                    elide: Text.ElideRight
+                                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                    text: root.hasMetar
+                                        ? ("METAR " + root.metarData.icao + " · " + Math.round(root.metarData.distanceKm) + " km"
+                                           + (root.metarData.observedAt ? " (" + root.metarData.observedAt + ")" : ""))
+                                        : ""
+                                }
+
+                                PlasmaComponents3.Label {
                                     visible: root.inmetForecast !== null
                                         && ((root.inmetForecast.sunrise && root.inmetForecast.sunrise.length > 0)
                                             || (root.inmetForecast.sunset && root.inmetForecast.sunset.length > 0)
@@ -453,6 +467,9 @@ Item {
 
                         PlasmaComponents3.Label {
                             text: {
+                                if (root.hasMetar && root.metarData.humidity !== null && root.metarData.humidity !== undefined) {
+                                    return Math.round(root.metarData.humidity) + "%";
+                                }
                                 if (root.currentData && root.currentData.humidity !== null && root.currentData.humidity !== undefined) {
                                     return Math.round(root.currentData.humidity) + "%";
                                 }
@@ -490,6 +507,12 @@ Item {
 
                         PlasmaComponents3.Label {
                             text: {
+                                if (root.hasMetar && root.metarData.windSpeed !== null && root.metarData.windSpeed !== undefined) {
+                                    var wDir = root.metarData.windDirection !== null
+                                        ? " " + WeatherCodes.windDirectionToCardinal(root.metarData.windDirection)
+                                        : (root.metarData.windVariable ? " VRB" : "");
+                                    return Math.round(root.metarData.windSpeed) + " km/h" + wDir;
+                                }
                                 if (root.currentData && root.currentData.windSpeed !== null && root.currentData.windSpeed !== undefined) {
                                     return Math.round(root.currentData.windSpeed) + " km/h "
                                         + WeatherCodes.windDirectionToCardinal(root.currentData.windDirection);
@@ -561,9 +584,15 @@ Item {
                         }
 
                         PlasmaComponents3.Label {
-                            text: root.currentData && root.currentData.pressure !== null && root.currentData.pressure !== undefined
-                                ? Math.round(root.currentData.pressure) + " hPa"
-                                : "--"
+                            text: {
+                                if (root.hasMetar && root.metarData.pressure !== null && root.metarData.pressure !== undefined) {
+                                    return Math.round(root.metarData.pressure) + " hPa";
+                                }
+                                if (root.currentData && root.currentData.pressure !== null && root.currentData.pressure !== undefined) {
+                                    return Math.round(root.currentData.pressure) + " hPa";
+                                }
+                                return "--";
+                            }
                             font.bold: true
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
                         }
