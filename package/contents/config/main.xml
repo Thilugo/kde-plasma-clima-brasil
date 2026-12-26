@@ -30,9 +30,6 @@
         <entry name="radarZoom" type="Int">
             <default>6</default>
         </entry>
-        <entry name="enableInmetForecast" type="Bool">
-            <default>true</default>
-        </entry>
         <entry name="enableInmetAlerts" type="Bool">
             <default>true</default>
         </entry>

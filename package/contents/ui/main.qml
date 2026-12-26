@@ -19,7 +19,8 @@ PlasmoidItem {
     property bool inmetForecastLoading: false
     property bool inmetAlertsLoading: false
     property bool inmetForecastOk: false
-    property string errorMessage: ""
+    property string openMeteoError: ""
+    property string inmetError: ""
     property string radarError: ""
     property string lastUpdatedText: ""
 
@@ -45,18 +46,66 @@ PlasmoidItem {
     }
 
     readonly property bool hasWeather: weatherData !== null && weatherData.current !== undefined
-    readonly property string currentIconName: hasCity && hasWeather
-        ? WeatherCodes.getWeatherIcon(weatherData.current.weatherCode, weatherData.current.isDay)
-        : "weather-few-clouds"
-    readonly property string currentConditionDesc: hasWeather
-        ? WeatherCodes.getWeatherDescription(weatherData.current.weatherCode)
-        : "Carregando..."
-    readonly property string currentTempText: hasWeather && weatherData.current.temperature !== null && weatherData.current.temperature !== undefined
-        ? Math.round(weatherData.current.temperature) + "°"
-        : "--°"
-    readonly property string sourceLabel: (inmetForecastOk && Plasmoid.configuration.enableInmetForecast)
-        ? "INMET · Open-Meteo"
-        : "Open-Meteo"
+    readonly property bool hasInmet: inmetForecast !== null
+        && inmetForecast.todayPeriods !== undefined
+        && inmetForecast.todayPeriods.length > 0
+    readonly property bool hasAnyData: hasInmet || hasWeather
+    readonly property var activeInmetPeriod: hasInmet
+        ? WeatherProvider.getCurrentInmetPeriod(inmetForecast.todayPeriods)
+        : null
+    readonly property bool isDayNow: hasWeather
+        ? Boolean(weatherData.current.isDay)
+        : (new Date().getHours() >= 6 && new Date().getHours() < 18)
+
+    readonly property string errorMessage: (!hasAnyData && !loading && !inmetForecastLoading)
+        ? (inmetError.length > 0 ? inmetError : openMeteoError)
+        : ""
+
+    readonly property string currentIconName: {
+        if (!hasCity) {
+            return "weather-few-clouds";
+        }
+        if (activeInmetPeriod && activeInmetPeriod.resumo) {
+            var inmetIcon = WeatherCodes.getIconFromInmetSummary(activeInmetPeriod.resumo, isDayNow);
+            if (inmetIcon.length > 0) {
+                return inmetIcon;
+            }
+        }
+        if (hasWeather) {
+            return WeatherCodes.getWeatherIcon(weatherData.current.weatherCode, isDayNow);
+        }
+        return "weather-few-clouds";
+    }
+
+    readonly property string currentConditionDesc: {
+        if (activeInmetPeriod && activeInmetPeriod.resumo && activeInmetPeriod.resumo.length > 0) {
+            return activeInmetPeriod.resumo;
+        }
+        if (hasWeather) {
+            return WeatherCodes.getWeatherDescription(weatherData.current.weatherCode);
+        }
+        return "Carregando...";
+    }
+
+    readonly property string currentTempText: {
+        if (hasWeather && weatherData.current.temperature !== null && weatherData.current.temperature !== undefined) {
+            return Math.round(weatherData.current.temperature) + "°";
+        }
+        if (activeInmetPeriod && activeInmetPeriod.tempMax !== null && activeInmetPeriod.tempMax !== undefined) {
+            return Math.round(activeInmetPeriod.tempMax) + "°";
+        }
+        return "--°";
+    }
+
+    readonly property string sourceLabel: {
+        if (inmetForecastOk && hasWeather) {
+            return "INMET · Open-Meteo";
+        }
+        if (inmetForecastOk) {
+            return "INMET";
+        }
+        return "Open-Meteo (fallback)";
+    }
 
     readonly property bool inPanel: [
         PlasmaCore.Types.TopEdge,
@@ -82,21 +131,28 @@ PlasmoidItem {
         if (inmetAlerts.length > 0 && inmetAlerts[0]) {
             alertPrefix = "⚠ " + inmetAlerts[0].title + " (" + inmetAlerts[0].severity + ")\n";
         }
-        if (!hasWeather) {
+        if (!hasAnyData) {
             return alertPrefix + (errorMessage.length > 0 ? errorMessage : "Carregando...");
         }
-        var c = weatherData.current;
-        var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
-        var hum = (c.humidity !== null && c.humidity !== undefined) ? Math.round(c.humidity) + "%" : "--";
-        var wind = (c.windSpeed !== null && c.windSpeed !== undefined)
-            ? Math.round(c.windSpeed) + " km/h " + WeatherCodes.windDirectionToCardinal(c.windDirection)
-            : "--";
-        var rain = (c.precipitation !== null && c.precipitation !== undefined)
-            ? c.precipitation.toFixed(1) + " mm"
-            : "0.0 mm";
-        return alertPrefix + currentConditionDesc
-            + "\nSensação: " + feels + " · Umidade: " + hum
-            + "\nVento: " + wind + " · Chuva: " + rain;
+        if (hasWeather) {
+            var c = weatherData.current;
+            var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
+            var hum = (c.humidity !== null && c.humidity !== undefined) ? Math.round(c.humidity) + "%" : "--";
+            var wind = (c.windSpeed !== null && c.windSpeed !== undefined)
+                ? Math.round(c.windSpeed) + " km/h " + WeatherCodes.windDirectionToCardinal(c.windDirection)
+                : "--";
+            var rain = (c.precipitation !== null && c.precipitation !== undefined)
+                ? c.precipitation.toFixed(1) + " mm"
+                : "0.0 mm";
+            return alertPrefix + currentConditionDesc
+                + "\nSensação: " + feels + " · Umidade: " + hum
+                + "\nVento: " + wind + " · Chuva: " + rain;
+        }
+        var p = activeInmetPeriod;
+        var minMax = (p && p.tempMin !== null && p.tempMax !== null)
+            ? "\nMín: " + Math.round(p.tempMin) + "°C · Máx: " + Math.round(p.tempMax) + "°C"
+            : "";
+        return alertPrefix + currentConditionDesc + minMax;
     }
 
     compactRepresentation: CompactRepresentation {
@@ -117,7 +173,8 @@ PlasmoidItem {
         root.radarLoading = false;
         root.inmetForecastLoading = false;
         root.inmetAlertsLoading = false;
-        root.errorMessage = "";
+        root.openMeteoError = "";
+        root.inmetError = "";
         root.radarError = "";
         root.lastUpdatedText = "";
     }
@@ -129,7 +186,7 @@ PlasmoidItem {
         }
         var reqIbge = String(Plasmoid.configuration.cityIbge || "");
         root.loading = true;
-        root.errorMessage = "";
+        root.openMeteoError = "";
 
         var cfg = {
             cityIbge: reqIbge,
@@ -146,15 +203,15 @@ PlasmoidItem {
                     return;
                 }
                 root.weatherData = data;
-                root.lastUpdatedText = data.updatedAt || "";
-                root.errorMessage = "";
+                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.openMeteoError = "";
                 root.loading = false;
             },
             function(errMsg) {
                 if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
                     return;
                 }
-                root.errorMessage = errMsg || "Não foi possível atualizar.";
+                root.openMeteoError = errMsg || "Não foi possível atualizar.";
                 root.loading = false;
             }
         );
@@ -190,36 +247,35 @@ PlasmoidItem {
             root.inmetAlerts = [];
             root.inmetForecastLoading = false;
             root.inmetAlertsLoading = false;
+            root.inmetError = "";
             return;
         }
 
         var reqIbge = String(Plasmoid.configuration.cityIbge || "");
 
-        if (Plasmoid.configuration.enableInmetForecast) {
-            root.inmetForecastLoading = true;
-            WeatherProvider.fetchInmetForecast(
-                reqIbge,
-                function(data) {
-                    if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
-                        return;
-                    }
-                    root.inmetForecast = data;
-                    root.inmetForecastOk = true;
-                    root.inmetForecastLoading = false;
-                },
-                function() {
-                    if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
-                        return;
-                    }
-                    root.inmetForecastOk = false;
-                    root.inmetForecastLoading = false;
+        root.inmetForecastLoading = true;
+        root.inmetError = "";
+        WeatherProvider.fetchInmetForecast(
+            reqIbge,
+            function(data) {
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
                 }
-            );
-        } else {
-            root.inmetForecast = null;
-            root.inmetForecastOk = false;
-            root.inmetForecastLoading = false;
-        }
+                root.inmetForecast = data;
+                root.inmetForecastOk = true;
+                root.inmetError = "";
+                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.inmetForecastLoading = false;
+            },
+            function(errMsg) {
+                if (String(Plasmoid.configuration.cityIbge || "") !== reqIbge) {
+                    return;
+                }
+                root.inmetForecastOk = false;
+                root.inmetError = errMsg || "INMET indisponível.";
+                root.inmetForecastLoading = false;
+            }
+        );
 
         if (Plasmoid.configuration.enableInmetAlerts) {
             root.inmetAlertsLoading = true;
@@ -251,9 +307,9 @@ PlasmoidItem {
             clearData();
             return;
         }
+        refreshInmet(Boolean(forceAlerts));
         refreshWeather();
         refreshRadar();
-        refreshInmet(Boolean(forceAlerts));
     }
 
     function selectCity(cityObj) {
@@ -298,9 +354,6 @@ PlasmoidItem {
         }
         function onLongitudeChanged() {
             configDebounceTimer.restart();
-        }
-        function onEnableInmetForecastChanged() {
-            root.refreshInmet(false);
         }
         function onEnableInmetAlertsChanged() {
             root.refreshInmet(false);

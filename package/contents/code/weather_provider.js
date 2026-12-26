@@ -285,36 +285,24 @@ function latLonToTile(lat, lon, zoom) {
     };
 }
 
-function simeparCityUrl(ibge) {
-    var code = String(ibge || "4106902").trim();
-    return "https://www.simepar.br/prognozweb/simepar/forecast_by_counties/" + encodeURIComponent(code);
-}
-
-function simeparRadarUrl() {
-    return "https://www.simepar.br/simepar/radar";
-}
-
-function officialForecastUrl(ibge, uf) {
-    var code = String(ibge || "4106902").trim();
-    if (String(uf || "").toUpperCase() === "PR") {
-        return simeparCityUrl(code);
+function officialForecastUrl(ibge) {
+    var code = String(ibge || "").trim();
+    if (code.length === 0) {
+        return "https://previsao.inmet.gov.br/";
     }
     return "https://previsao.inmet.gov.br/" + encodeURIComponent(code);
 }
 
-function officialForecastLabel(uf) {
-    return String(uf || "").toUpperCase() === "PR" ? "SIMEPAR" : "INMET";
+function officialForecastLabel() {
+    return "INMET";
 }
 
-function officialRadarUrl(uf) {
-    if (String(uf || "").toUpperCase() === "PR") {
-        return simeparRadarUrl();
-    }
+function officialRadarUrl() {
     return "https://redemet.decea.mil.br";
 }
 
-function officialRadarLabel(uf) {
-    return String(uf || "").toUpperCase() === "PR" ? "Radar SIMEPAR" : "Radar REDEMET";
+function officialRadarLabel() {
+    return "Radar REDEMET";
 }
 
 function inmetAlertsUrl() {
@@ -411,12 +399,26 @@ function parseInmetForecast(raw, ibge) {
         }
     }
 
+    var dailyEntries = [];
     for (var d = 0; d < entries.length; d++) {
         var dayData = entries[d].data;
         var chosen = dayData.tarde || dayData.manha || dayData.noite || dayData;
         var parsedDay = _extractInmetPeriod(chosen, "dia", "Dia");
         if (parsedDay && parsedDay.resumo.length > 0) {
             byIsoDate[entries[d].iso] = parsedDay;
+            var dt = parseIsoDateLocal(entries[d].iso);
+            dailyEntries.push({
+                date: entries[d].iso,
+                dayLabel: getDayLabel(entries[d].iso, d),
+                dateShort: pad2(dt.getDate()) + "/" + pad2(dt.getMonth() + 1),
+                resumo: parsedDay.resumo,
+                tempMax: parsedDay.tempMax,
+                tempMin: parsedDay.tempMin,
+                humidityMax: parsedDay.humidityMax,
+                humidityMin: parsedDay.humidityMin,
+                windDir: parsedDay.windDir,
+                windInt: parsedDay.windInt
+            });
         }
     }
 
@@ -426,8 +428,88 @@ function parseInmetForecast(raw, ibge) {
         sunset: sunset,
         season: season,
         todayPeriods: todayPeriods,
-        byIsoDate: byIsoDate
+        byIsoDate: byIsoDate,
+        dailyEntries: dailyEntries
     };
+}
+
+function getCurrentInmetPeriod(todayPeriods) {
+    if (!Array.isArray(todayPeriods) || todayPeriods.length === 0) {
+        return null;
+    }
+    var hour = new Date().getHours();
+    var targetKey = hour < 12 ? "manha" : (hour < 18 ? "tarde" : "noite");
+    for (var i = 0; i < todayPeriods.length; i++) {
+        if (todayPeriods[i] && todayPeriods[i].key === targetKey) {
+            return todayPeriods[i];
+        }
+    }
+    if (targetKey === "noite") {
+        for (var j = 0; j < todayPeriods.length; j++) {
+            if (todayPeriods[j] && todayPeriods[j].key === "tarde") {
+                return todayPeriods[j];
+            }
+        }
+    }
+    return todayPeriods[0];
+}
+
+function mergeDailyForecast(openMeteoDaily, inmetForecast, weatherCodesModule) {
+    var omList = Array.isArray(openMeteoDaily) ? openMeteoDaily : [];
+    var byIso = (inmetForecast && inmetForecast.byIsoDate) ? inmetForecast.byIsoDate : null;
+    var merged = [];
+
+    if (omList.length > 0) {
+        for (var i = 0; i < omList.length; i++) {
+            var om = omList[i];
+            var inmetDay = (byIso && om.date && byIso[om.date]) ? byIso[om.date] : null;
+            var iconFromInmet = (inmetDay && weatherCodesModule)
+                ? weatherCodesModule.getIconFromInmetSummary(inmetDay.resumo, true)
+                : "";
+            var fallbackIcon = weatherCodesModule
+                ? weatherCodesModule.getWeatherIcon(om.weatherCode, true)
+                : "weather-few-clouds";
+
+            merged.push({
+                date: om.date,
+                dayLabel: om.dayLabel,
+                dateShort: om.dateShort,
+                weatherCode: om.weatherCode,
+                iconName: iconFromInmet.length > 0 ? iconFromInmet : fallbackIcon,
+                summary: inmetDay ? inmetDay.resumo : (weatherCodesModule ? weatherCodesModule.getWeatherDescription(om.weatherCode) : ""),
+                isInmet: Boolean(inmetDay),
+                tempMax: (inmetDay && inmetDay.tempMax !== null) ? inmetDay.tempMax : om.tempMax,
+                tempMin: (inmetDay && inmetDay.tempMin !== null) ? inmetDay.tempMin : om.tempMin,
+                precipSum: om.precipSum,
+                precipProb: om.precipProb
+            });
+        }
+        return merged;
+    }
+
+    if (inmetForecast && Array.isArray(inmetForecast.dailyEntries)) {
+        for (var k = 0; k < inmetForecast.dailyEntries.length; k++) {
+            var entry = inmetForecast.dailyEntries[k];
+            var ic = weatherCodesModule
+                ? weatherCodesModule.getIconFromInmetSummary(entry.resumo, true)
+                : "";
+            merged.push({
+                date: entry.date,
+                dayLabel: entry.dayLabel,
+                dateShort: entry.dateShort,
+                weatherCode: 0,
+                iconName: ic.length > 0 ? ic : "weather-few-clouds",
+                summary: entry.resumo,
+                isInmet: true,
+                tempMax: entry.tempMax,
+                tempMin: entry.tempMin,
+                precipSum: null,
+                precipProb: null
+            });
+        }
+    }
+
+    return merged;
 }
 
 function fetchInmetForecast(ibge, onSuccess, onError) {

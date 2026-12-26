@@ -18,7 +18,6 @@ KCM.SimpleKCM {
     property double cfg_longitude: 0.0
     property int cfg_refreshMinutes: 15
     property bool cfg_showTempInPanel: true
-    property bool cfg_enableInmetForecast: true
     property bool cfg_enableInmetAlerts: true
 
     property string cfg_cityIbgeDefault: ""
@@ -28,7 +27,6 @@ KCM.SimpleKCM {
     property double cfg_longitudeDefault: 0.0
     property int cfg_refreshMinutesDefault: 15
     property bool cfg_showTempInPanelDefault: true
-    property bool cfg_enableInmetForecastDefault: true
     property bool cfg_enableInmetAlertsDefault: true
 
     property var filteredCities: BrasilCities.CITIES
@@ -144,14 +142,8 @@ KCM.SimpleKCM {
             }
 
             PlasmaComponents3.CheckBox {
-                Kirigami.FormData.label: "INMET:"
-                text: "Previsão por período (manhã, tarde e noite)"
-                checked: root.cfg_enableInmetForecast
-                onToggled: root.cfg_enableInmetForecast = checked
-            }
-
-            PlasmaComponents3.CheckBox {
-                text: "Alertas severos"
+                Kirigami.FormData.label: "Alertas:"
+                text: "Mostrar alertas severos do INMET"
                 checked: root.cfg_enableInmetAlerts
                 onToggled: root.cfg_enableInmetAlerts = checked
             }

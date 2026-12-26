@@ -1,14 +1,14 @@
 # Clima Brasil
 
-Widget nativo para **KDE Plasma 6** com clima atual, previsão de 7 dias, alertas e previsão oficial do INMET e radar meteorológico animado para os **5.571 municípios do Brasil**.
+Widget nativo para **KDE Plasma 6** com previsão oficial e alertas do **INMET**, fallback automático via **Open-Meteo** e radar meteorológico gratuito em tempo real para os **5.571 municípios do Brasil**.
 
 ## Recursos
 
 - **5.571 municípios (27 UFs)** — sem cidade padrão: você escolhe seu município no primeiro uso.
-- **Clima atual, 12 horas e 7 dias** — temperatura, sensação, umidade, vento, chuva (mm) e pressão.
-- **INMET** — alertas severos ativos (expansíveis) e previsão por período (manhã, tarde e noite).
-- **Radar animado** — camadas em tempo real com zoom **Brasil**, **Estado** e **Região**.
-- **Atalhos oficiais** — SIMEPAR para PR; INMET e REDEMET para os demais estados.
+- **INMET como fonte principal** — condição atual por período (manhã, tarde e noite), mínimas/máximas oficiais, nascer/pôr do sol e alertas severos ativos.
+- **Open-Meteo como complemento e fallback** — temperatura atual em tempo real, sensação, previsão de 12h e fallback automático caso o servidor do INMET oscile.
+- **Radar gratuito sem chave de API** — imagens animadas do **RainViewer** sobre mapa **CartoDB** nos níveis **Brasil**, **Estado** e **Região** (512px HiDPI).
+- **Atalhos oficiais** — acesso direto aos portais do **INMET** e da **REDEMET**.
 
 ## Instalação
 
@@ -33,4 +33,4 @@ plasmawindowed com.brasil.weather
 ```
 
 ## Fontes
-Dados abertos de **INMET** (alertas e previsão por período), **Open-Meteo** (clima atual, horário e fallback automático) e **RainViewer** / **CartoDB** (radar).
+Dados abertos e gratuitos (sem necessidade de chave de API): **INMET**, **Open-Meteo**, **RainViewer** e **CartoDB**.

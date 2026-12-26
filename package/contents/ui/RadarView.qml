@@ -13,13 +13,22 @@ Item {
 
     property var plasmoidItem
     property bool isActiveTab: false
+
+    // RainViewer free public API supports zoom levels up to z=7 (with 512px high-DPI tiles).
     function normalizeRadarZoom(z) {
-        return (z === 4 || z === 6 || z === 8) ? z : 6;
+        if (z === 4 || z === 6 || z === 7) {
+            return z;
+        }
+        return z === 8 ? 7 : 6;
     }
 
     property int zoomLevel: normalizeRadarZoom(Plasmoid.configuration.radarZoom)
     property int currentFrameIndex: -1
     property bool isPlaying: false
+
+    // At z=7 ("Região"), render native 512x512 tiles (@2x basemap + /512/ RainViewer) for true regional magnification without exceeding z=7.
+    readonly property int tilePx: root.zoomLevel === 7 ? 512 : 256
+    readonly property string basemapSuffix: root.zoomLevel === 7 ? "@2x.png" : ".png"
 
     readonly property bool hasCity: plasmoidItem ? plasmoidItem.hasCity : false
     readonly property var radarData: plasmoidItem ? plasmoidItem.radarData : null
@@ -107,10 +116,10 @@ Item {
             // 3x3 slippy tile container centered accurately on selected city coordinates
             Item {
                 id: tileGrid
-                width: 768
-                height: 768
-                x: Math.round(mapViewport.width / 2 - (256 + root.tileInfo.fracX * 256))
-                y: Math.round(mapViewport.height / 2 - (256 + root.tileInfo.fracY * 256))
+                width: root.tilePx * 3
+                height: root.tilePx * 3
+                x: Math.round(mapViewport.width / 2 - (root.tilePx + root.tileInfo.fracX * root.tilePx))
+                y: Math.round(mapViewport.height / 2 - (root.tilePx + root.tileInfo.fracY * root.tilePx))
 
                 // Basemap layer
                 Repeater {
@@ -120,20 +129,20 @@ Item {
                         readonly property int row: Math.floor(index / 3)
                         readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
                         readonly property int ty: root.tileInfo.tileY + (row - 1)
-                        x: col * 256
-                        y: row * 256
-                        width: 256
-                        height: 256
+                        x: col * root.tilePx
+                        y: row * root.tilePx
+                        width: root.tilePx
+                        height: root.tilePx
                         asynchronous: true
                         cache: true
                         smooth: true
                         source: root.hasCity && root.validTileY(ty, root.zoomLevel)
-                            ? root.basemapBaseUrl + root.zoomLevel + "/" + tx + "/" + ty + ".png"
+                            ? root.basemapBaseUrl + root.zoomLevel + "/" + tx + "/" + ty + root.basemapSuffix
                             : ""
                     }
                 }
 
-                // Radar overlay layer
+                // Radar overlay layer (RainViewer free tier Universal Blue color=2)
                 Repeater {
                     model: 9
                     delegate: Image {
@@ -141,16 +150,16 @@ Item {
                         readonly property int row: Math.floor(index / 3)
                         readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
                         readonly property int ty: root.tileInfo.tileY + (row - 1)
-                        x: col * 256
-                        y: row * 256
-                        width: 256
-                        height: 256
+                        x: col * root.tilePx
+                        y: row * root.tilePx
+                        width: root.tilePx
+                        height: root.tilePx
                         opacity: 0.78
                         asynchronous: true
                         cache: true
                         smooth: true
                         source: (root.hasCity && root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.zoomLevel))
-                            ? root.radarHost + root.activeFrame.path + "/256/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
+                            ? root.radarHost + root.activeFrame.path + "/" + root.tilePx + "/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
                             : ""
                     }
                 }
@@ -203,7 +212,7 @@ Item {
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     font.bold: true
                     text: Plasmoid.configuration.cityName + " - " + Plasmoid.configuration.cityUf
-                        + " · " + (root.zoomLevel === 4 ? "Brasil" : (root.zoomLevel === 8 ? "Região" : "Estado"))
+                        + " · " + (root.zoomLevel === 4 ? "Brasil" : (root.zoomLevel === 7 ? "Região" : "Estado"))
                 }
             }
 
@@ -232,7 +241,7 @@ Item {
                 }
             }
 
-            // Radar loading / error overlay
+            // Radar error overlay
             Rectangle {
                 visible: root.radarError.length > 0 && root.frames.length === 0
                 anchors.centerIn: parent
@@ -352,12 +361,12 @@ Item {
             PlasmaComponents3.Button {
                 text: "Região"
                 checkable: true
-                checked: root.zoomLevel === 8
+                checked: root.zoomLevel === 7
                 leftPadding: 8
                 rightPadding: 8
                 onClicked: {
-                    root.zoomLevel = 8;
-                    Plasmoid.configuration.radarZoom = 8;
+                    root.zoomLevel = 7;
+                    Plasmoid.configuration.radarZoom = 7;
                 }
             }
 
@@ -367,7 +376,7 @@ Item {
                 icon.name: "view-refresh"
                 enabled: !root.radarLoading
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: "Atualizar imagens de radar"
+                QQC2.ToolTip.text: "Atualizar radar"
                 onClicked: {
                     if (root.plasmoidItem) {
                         root.plasmoidItem.refreshRadar();
@@ -377,16 +386,16 @@ Item {
 
             PlasmaComponents3.Button {
                 icon.name: "internet-services"
-                text: String(Plasmoid.configuration.cityUf || "").toUpperCase() === "PR" ? "SIMEPAR" : "REDEMET"
+                text: "REDEMET"
                 leftPadding: 8
                 rightPadding: 8
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: "Abrir " + WeatherProvider.officialRadarLabel(Plasmoid.configuration.cityUf) + " no navegador"
-                onClicked: Qt.openUrlExternally(WeatherProvider.officialRadarUrl(Plasmoid.configuration.cityUf))
+                QQC2.ToolTip.text: "Abrir " + WeatherProvider.officialRadarLabel()
+                onClicked: Qt.openUrlExternally(WeatherProvider.officialRadarUrl())
             }
         }
 
-        // Precipitation intensity legend
+        // Precipitation intensity legend (RainViewer Universal Blue)
         RowLayout {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
@@ -403,11 +412,11 @@ Item {
                 radius: 3
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: "#38bdf8" }
-                    GradientStop { position: 0.35; color: "#22c55e" }
-                    GradientStop { position: 0.65; color: "#facc15" }
-                    GradientStop { position: 0.85; color: "#f97316" }
-                    GradientStop { position: 1.0; color: "#dc2626" }
+                    GradientStop { position: 0.0; color: "#cbd5e1" }
+                    GradientStop { position: 0.30; color: "#38bdf8" }
+                    GradientStop { position: 0.60; color: "#0284c7" }
+                    GradientStop { position: 0.82; color: "#facc15" }
+                    GradientStop { position: 1.0; color: "#ea580c" }
                 }
             }
 

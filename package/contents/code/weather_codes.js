@@ -62,3 +62,47 @@ function windDirectionToCardinal(degrees) {
     var idx = Math.round(((degrees % 360) + 360) % 360 / 45) % 8;
     return dirs[idx];
 }
+
+function getIconFromInmetSummary(resumo, isDay) {
+    if (!resumo || typeof resumo !== "string") {
+        return "";
+    }
+    var s = resumo.toLowerCase()
+        .replace(/[àáâãä]/g, "a")
+        .replace(/[èéêë]/g, "e")
+        .replace(/[ìíîï]/g, "i")
+        .replace(/[òóôõö]/g, "o")
+        .replace(/[ùúûü]/g, "u")
+        .replace(/[ç]/g, "c");
+
+    var dayFlag = (isDay === undefined || isDay === null) ? true : Boolean(isDay);
+
+    if (s.indexOf("trovoada") !== -1 || s.indexOf("tempestade") !== -1 || s.indexOf("granizo") !== -1) {
+        return dayFlag ? "weather-storm-day" : "weather-storm-night";
+    }
+    if (s.indexOf("neve") !== -1) {
+        return dayFlag ? "weather-snow-day" : "weather-snow-night";
+    }
+    if (s.indexOf("nevoeiro") !== -1 || s.indexOf("nevoa") !== -1 || s.indexOf("neblina") !== -1 || s.indexOf("geada") !== -1) {
+        return "weather-fog";
+    }
+    if (s.indexOf("isolada") !== -1 || s.indexOf("chuvisco") !== -1 || s.indexOf("garoa") !== -1) {
+        return dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+    }
+    if (s.indexOf("chuva") !== -1 || s.indexOf("pancadas") !== -1) {
+        return dayFlag ? "weather-showers-day" : "weather-showers-night";
+    }
+    if (s.indexOf("encoberto") !== -1) {
+        return "weather-overcast";
+    }
+    if (s.indexOf("muitas nuvens") !== -1 || s.indexOf("nublado") !== -1) {
+        return dayFlag ? "weather-clouds" : "weather-clouds-night";
+    }
+    if (s.indexOf("poucas nuvens") !== -1) {
+        return dayFlag ? "weather-few-clouds" : "weather-few-clouds-night";
+    }
+    if (s.indexOf("claro") !== -1 || s.indexOf("limpo") !== -1) {
+        return dayFlag ? "weather-clear" : "weather-clear-night";
+    }
+    return "";
+}

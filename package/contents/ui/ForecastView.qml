@@ -17,11 +17,17 @@ Item {
     readonly property var weatherData: plasmoidItem ? plasmoidItem.weatherData : null
     readonly property var inmetForecast: plasmoidItem ? plasmoidItem.inmetForecast : null
     readonly property var inmetAlerts: plasmoidItem && plasmoidItem.inmetAlerts ? plasmoidItem.inmetAlerts : []
+    readonly property var activeInmetPeriod: plasmoidItem ? plasmoidItem.activeInmetPeriod : null
     readonly property bool hasWeather: weatherData !== null && weatherData.current !== undefined
-    readonly property bool isLoading: plasmoidItem ? plasmoidItem.loading : false
+    readonly property bool hasAnyData: plasmoidItem ? plasmoidItem.hasAnyData : false
+    readonly property bool isLoading: plasmoidItem ? (plasmoidItem.loading || plasmoidItem.inmetLoading) : false
     readonly property var currentData: hasWeather ? weatherData.current : null
     readonly property var hourlyList: hasWeather && weatherData.hourly ? weatherData.hourly : []
-    readonly property var dailyList: hasWeather && weatherData.daily ? weatherData.daily : []
+    readonly property var dailyList: WeatherProvider.mergeDailyForecast(
+        hasWeather && weatherData.daily ? weatherData.daily : [],
+        inmetForecast,
+        WeatherCodes
+    )
 
     readonly property double weekMinTemp: {
         var minVal = 999;
@@ -76,7 +82,7 @@ Item {
 
     // Loading state
     ColumnLayout {
-        visible: root.isLoading && !root.hasWeather
+        visible: root.isLoading && !root.hasAnyData
         anchors.centerIn: parent
         spacing: Kirigami.Units.smallSpacing * 2
 
@@ -94,7 +100,7 @@ Item {
 
     // Empty state
     PlasmaExtras.PlaceholderMessage {
-        visible: !root.isLoading && !root.hasWeather
+        visible: !root.isLoading && !root.hasAnyData
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 2
         iconName: "weather-none-available"
@@ -107,7 +113,7 @@ Item {
             text: "Atualizar"
             onTriggered: {
                 if (root.plasmoidItem) {
-                    root.plasmoidItem.refreshWeather();
+                    root.plasmoidItem.refreshAll(true);
                 }
             }
         }
@@ -115,7 +121,7 @@ Item {
 
     // Scrollable forecast content
     PlasmaComponents3.ScrollView {
-        visible: root.hasWeather
+        visible: root.hasAnyData
         anchors.fill: parent
         contentWidth: availableWidth
         QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
@@ -334,9 +340,9 @@ Item {
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
                         Layout.alignment: Qt.AlignVCenter
-                        source: root.currentData
-                            ? WeatherCodes.getWeatherIcon(root.currentData.weatherCode, root.currentData.isDay)
-                            : "weather-none-available"
+                        source: root.plasmoidItem
+                            ? root.plasmoidItem.currentIconName
+                            : "weather-few-clouds"
                         smooth: true
                     }
 
@@ -348,7 +354,7 @@ Item {
                             spacing: Kirigami.Units.smallSpacing
 
                             PlasmaComponents3.Label {
-                                text: root.currentData ? root.fmtTemp(root.currentData.temperature) : "--°"
+                                text: root.plasmoidItem ? root.plasmoidItem.currentTempText : "--°"
                                 font.pixelSize: 38
                                 font.bold: true
                             }
@@ -359,14 +365,19 @@ Item {
 
                                 PlasmaComponents3.Label {
                                     Layout.fillWidth: true
-                                    text: root.currentData
-                                        ? WeatherCodes.getWeatherDescription(root.currentData.weatherCode)
+                                    text: root.plasmoidItem
+                                        ? root.plasmoidItem.currentConditionDesc
                                         : ""
                                     font.bold: true
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
                                     elide: Text.ElideRight
                                 }
 
                                 PlasmaComponents3.Label {
+                                    visible: root.currentData !== null
+                                        && root.currentData.feelsLike !== null
+                                        && root.currentData.feelsLike !== undefined
                                     opacity: 0.8
                                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                                     text: "Sensação " + (root.currentData ? root.fmtTemp(root.currentData.feelsLike) : "--°")
@@ -441,9 +452,15 @@ Item {
                         }
 
                         PlasmaComponents3.Label {
-                            text: root.currentData && root.currentData.humidity !== null && root.currentData.humidity !== undefined
-                                ? Math.round(root.currentData.humidity) + "%"
-                                : "--"
+                            text: {
+                                if (root.currentData && root.currentData.humidity !== null && root.currentData.humidity !== undefined) {
+                                    return Math.round(root.currentData.humidity) + "%";
+                                }
+                                if (root.activeInmetPeriod && root.activeInmetPeriod.humidityMin !== null && root.activeInmetPeriod.humidityMax !== null) {
+                                    return Math.round(root.activeInmetPeriod.humidityMin) + "%–" + Math.round(root.activeInmetPeriod.humidityMax) + "%";
+                                }
+                                return "--";
+                            }
                             font.bold: true
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
                         }
@@ -472,11 +489,20 @@ Item {
                         }
 
                         PlasmaComponents3.Label {
-                            text: root.currentData && root.currentData.windSpeed !== null && root.currentData.windSpeed !== undefined
-                                ? Math.round(root.currentData.windSpeed) + " km/h "
-                                  + WeatherCodes.windDirectionToCardinal(root.currentData.windDirection)
-                                : "--"
+                            text: {
+                                if (root.currentData && root.currentData.windSpeed !== null && root.currentData.windSpeed !== undefined) {
+                                    return Math.round(root.currentData.windSpeed) + " km/h "
+                                        + WeatherCodes.windDirectionToCardinal(root.currentData.windDirection);
+                                }
+                                if (root.activeInmetPeriod && root.activeInmetPeriod.windDir) {
+                                    return root.activeInmetPeriod.windDir
+                                        + (root.activeInmetPeriod.windInt ? " · " + root.activeInmetPeriod.windInt : "");
+                                }
+                                return "--";
+                            }
                             font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
                         }
                     }
@@ -733,16 +759,14 @@ Item {
                                     Layout.minimumHeight: 38
                                     implicitHeight: dailyRow.implicitHeight
 
-                                    readonly property string inmetDaySummary: (root.inmetForecast && root.inmetForecast.byIsoDate && root.inmetForecast.byIsoDate[modelData.date])
-                                        ? root.inmetForecast.byIsoDate[modelData.date].resumo
-                                        : ""
+                                    readonly property string daySummary: modelData.summary ? String(modelData.summary) : ""
 
                                     MouseArea {
                                         id: dailyHoverArea
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        QQC2.ToolTip.visible: containsMouse && parent.inmetDaySummary.length > 0
-                                        QQC2.ToolTip.text: "INMET: " + parent.inmetDaySummary
+                                        QQC2.ToolTip.visible: containsMouse && parent.daySummary.length > 0
+                                        QQC2.ToolTip.text: (modelData.isInmet ? "INMET: " : "") + parent.daySummary
                                     }
 
                                     RowLayout {
@@ -771,11 +795,12 @@ Item {
                                         Kirigami.Icon {
                                             Layout.preferredWidth: 26
                                             Layout.preferredHeight: 26
-                                            source: WeatherCodes.getWeatherIcon(modelData.weatherCode, true)
+                                            source: modelData.iconName || WeatherCodes.getWeatherIcon(modelData.weatherCode, true)
                                             smooth: true
                                         }
 
                                         ColumnLayout {
+                                            visible: modelData.precipProb !== null && modelData.precipProb !== undefined
                                             Layout.preferredWidth: 46
                                             spacing: 0
 

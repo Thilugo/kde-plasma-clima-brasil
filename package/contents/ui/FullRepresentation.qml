@@ -67,7 +67,7 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.ToolButton {
                     visible: root.hasCity
                     icon.name: "view-refresh"
-                    enabled: root.plasmoidItem ? !(root.plasmoidItem.loading || root.plasmoidItem.radarLoading) : false
+                    enabled: root.plasmoidItem ? !(root.plasmoidItem.loading || root.plasmoidItem.radarLoading || root.plasmoidItem.inmetLoading) : false
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: "Atualizar"
                     onClicked: {
@@ -80,12 +80,12 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.ToolButton {
                     visible: root.hasCity
                     icon.name: "internet-services"
-                    text: WeatherProvider.officialForecastLabel(Plasmoid.configuration.cityUf)
+                    text: WeatherProvider.officialForecastLabel()
                     display: QQC2.AbstractButton.TextBesideIcon
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Abrir no " + WeatherProvider.officialForecastLabel(Plasmoid.configuration.cityUf)
+                    QQC2.ToolTip.text: "Abrir no INMET"
                     onClicked: {
-                        Qt.openUrlExternally(WeatherProvider.officialForecastUrl(Plasmoid.configuration.cityIbge, Plasmoid.configuration.cityUf));
+                        Qt.openUrlExternally(WeatherProvider.officialForecastUrl(Plasmoid.configuration.cityIbge));
                     }
                 }
 
@@ -156,7 +156,7 @@ PlasmaExtras.Representation {
                         text: "Tentar"
                         onClicked: {
                             if (root.plasmoidItem) {
-                                root.plasmoidItem.refreshWeather();
+                                root.plasmoidItem.refreshAll(true);
                             }
                         }
                     }
