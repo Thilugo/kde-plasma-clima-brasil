@@ -7,7 +7,7 @@ Widget nativo para **KDE Plasma 6** com previsão oficial e alertas do **INMET**
 - **5.571 municípios (27 UFs)** — sem cidade padrão: você escolhe seu município no primeiro uso.
 - **INMET como fonte principal** — condição atual por período (manhã, tarde e noite), mínimas/máximas oficiais, nascer/pôr do sol e alertas severos ativos.
 - **Open-Meteo como complemento e fallback** — temperatura atual em tempo real, sensação, previsão de 12h e fallback automático caso o servidor do INMET oscile.
-- **Radar gratuito sem chave de API** — imagens animadas do **RainViewer** sobre mapa **CartoDB** nos níveis **Brasil**, **Estado** e **Região** (512px HiDPI).
+- **Radar gratuito sem chave de API** — imagens animadas do **RainViewer** sobre mapa **Esri Canvas** (com rótulos de cidades sobre o radar) nos níveis **Brasil**, **Estado** e **Região**.
 - **Atalhos oficiais** — acesso direto aos portais do **INMET** e da **REDEMET**.
 
 ## Instalação
@@ -33,4 +33,4 @@ plasmawindowed com.brasil.weather
 ```
 
 ## Fontes
-Dados abertos e gratuitos (sem necessidade de chave de API): **INMET**, **Open-Meteo**, **RainViewer** e **CartoDB**.
+Dados abertos e gratuitos (sem necessidade de chave de API): **INMET**, **Open-Meteo**, **RainViewer** e **Esri**.

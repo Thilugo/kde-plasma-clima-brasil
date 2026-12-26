@@ -26,10 +26,6 @@ Item {
     property int currentFrameIndex: -1
     property bool isPlaying: false
 
-    // At z=7 ("Região"), render native 512x512 tiles (@2x basemap + /512/ RainViewer) for true regional magnification without exceeding z=7.
-    readonly property int tilePx: root.zoomLevel === 7 ? 512 : 256
-    readonly property string basemapSuffix: root.zoomLevel === 7 ? "@2x.png" : ".png"
-
     readonly property bool hasCity: plasmoidItem ? plasmoidItem.hasCity : false
     readonly property var radarData: plasmoidItem ? plasmoidItem.radarData : null
     readonly property var frames: radarData && radarData.frames ? radarData.frames : []
@@ -48,9 +44,13 @@ Item {
     )
 
     readonly property bool isDarkTheme: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+    // Esri ArcGIS Online Canvas tiles: free, no API key, works natively with Qt Image (uses tile/{z}/{y}/{x} order)
     readonly property string basemapBaseUrl: isDarkTheme
-        ? "https://basemaps.cartocdn.com/dark_all/"
-        : "https://basemaps.cartocdn.com/rastertiles/voyager/"
+        ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/"
+        : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/"
+    readonly property string basemapRefUrl: isDarkTheme
+        ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/"
+        : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/"
 
     function wrapTileX(x, z) {
         var maxTiles = Math.pow(2, z);
@@ -116,12 +116,12 @@ Item {
             // 3x3 slippy tile container centered accurately on selected city coordinates
             Item {
                 id: tileGrid
-                width: root.tilePx * 3
-                height: root.tilePx * 3
-                x: Math.round(mapViewport.width / 2 - (root.tilePx + root.tileInfo.fracX * root.tilePx))
-                y: Math.round(mapViewport.height / 2 - (root.tilePx + root.tileInfo.fracY * root.tilePx))
+                width: 768
+                height: 768
+                x: Math.round(mapViewport.width / 2 - (256 + root.tileInfo.fracX * 256))
+                y: Math.round(mapViewport.height / 2 - (256 + root.tileInfo.fracY * 256))
 
-                // Basemap layer
+                // Layer 1: Esri Canvas base map (land, coast, roads) — note ArcGIS order: z/y/x
                 Repeater {
                     model: 9
                     delegate: Image {
@@ -129,20 +129,20 @@ Item {
                         readonly property int row: Math.floor(index / 3)
                         readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
                         readonly property int ty: root.tileInfo.tileY + (row - 1)
-                        x: col * root.tilePx
-                        y: row * root.tilePx
-                        width: root.tilePx
-                        height: root.tilePx
+                        x: col * 256
+                        y: row * 256
+                        width: 256
+                        height: 256
                         asynchronous: true
                         cache: true
                         smooth: true
                         source: root.hasCity && root.validTileY(ty, root.zoomLevel)
-                            ? root.basemapBaseUrl + root.zoomLevel + "/" + tx + "/" + ty + root.basemapSuffix
+                            ? root.basemapBaseUrl + root.zoomLevel + "/" + ty + "/" + tx
                             : ""
                     }
                 }
 
-                // Radar overlay layer (RainViewer free tier Universal Blue color=2)
+                // Layer 2: RainViewer free radar overlay (256px at z=4,6 for fast animation; 512px HiDPI at z=7, max z=7)
                 Repeater {
                     model: 9
                     delegate: Image {
@@ -150,16 +150,38 @@ Item {
                         readonly property int row: Math.floor(index / 3)
                         readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
                         readonly property int ty: root.tileInfo.tileY + (row - 1)
-                        x: col * root.tilePx
-                        y: row * root.tilePx
-                        width: root.tilePx
-                        height: root.tilePx
-                        opacity: 0.78
+                        readonly property int rvSize: root.zoomLevel === 7 ? 512 : 256
+                        x: col * 256
+                        y: row * 256
+                        width: 256
+                        height: 256
+                        opacity: 0.82
                         asynchronous: true
                         cache: true
                         smooth: true
                         source: (root.hasCity && root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.zoomLevel))
-                            ? root.radarHost + root.activeFrame.path + "/" + root.tilePx + "/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
+                            ? root.radarHost + root.activeFrame.path + "/" + rvSize + "/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
+                            : ""
+                    }
+                }
+
+                // Layer 3: Esri Canvas transparent reference labels (city names & borders sharp on top of radar!)
+                Repeater {
+                    model: 9
+                    delegate: Image {
+                        readonly property int col: index % 3
+                        readonly property int row: Math.floor(index / 3)
+                        readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
+                        readonly property int ty: root.tileInfo.tileY + (row - 1)
+                        x: col * 256
+                        y: row * 256
+                        width: 256
+                        height: 256
+                        asynchronous: true
+                        cache: true
+                        smooth: true
+                        source: root.hasCity && root.validTileY(ty, root.zoomLevel)
+                            ? root.basemapRefUrl + root.zoomLevel + "/" + ty + "/" + tx
                             : ""
                     }
                 }

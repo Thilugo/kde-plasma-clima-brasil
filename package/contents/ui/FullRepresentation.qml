@@ -199,7 +199,7 @@ PlasmaExtras.Representation {
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     text: {
                         if (mainTabBar.currentIndex === 1) {
-                            return "RainViewer · CartoDB";
+                            return "RainViewer · Esri";
                         }
                         var src = root.plasmoidItem ? root.plasmoidItem.sourceLabel : "Open-Meteo";
                         var upd = root.plasmoidItem ? root.plasmoidItem.lastUpdatedText : "";
