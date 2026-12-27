@@ -15,7 +15,6 @@ Widget nativo para **KDE Plasma 6** com previsão oficial e alertas do **INMET**
 <img width="432" height="581" alt="image" src="https://github.com/user-attachments/assets/400baef5-f09f-4c52-9eb3-e8310babd3fe" />
 
 <img width="432" height="581" alt="image" src="https://github.com/user-attachments/assets/f553c461-bc83-4d9c-8c6a-25c5ec6e95b3" />
-Imagens v1.2.0
 
 ## Instalação
 
