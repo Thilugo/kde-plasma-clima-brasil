@@ -116,6 +116,16 @@ PlasmoidItem {
         return "--°";
     }
 
+    readonly property var currentFeelsLike: {
+        if (hasMetar && metarData.feelsLike !== null && metarData.feelsLike !== undefined) {
+            return metarData.feelsLike;
+        }
+        if (hasWeather && weatherData.current.feelsLike !== null && weatherData.current.feelsLike !== undefined) {
+            return weatherData.current.feelsLike;
+        }
+        return null;
+    }
+
     readonly property string sourceLabel: {
         var parts = [];
         if (inmetForecastOk) {
@@ -172,8 +182,11 @@ PlasmoidItem {
 
         var lines = [alertPrefix + currentConditionDesc];
         if (hasMetar) {
-            lines.push("Aeroporto " + metarData.icao + " (" + Math.round(metarData.distanceKm) + " km) · Umidade: " + humVal);
-            lines.push("Vento: " + windVal + (metarData.pressure !== null ? " · " + metarData.pressure + " hPa" : ""));
+            var metarFeels = (currentFeelsLike !== null && currentFeelsLike !== undefined)
+                ? " · Sensação: " + Math.round(currentFeelsLike) + "°C"
+                : "";
+            lines.push("Aeroporto " + metarData.icao + " (" + Math.round(metarData.distanceKm) + " km)" + metarFeels);
+            lines.push("Umidade: " + humVal + " · Vento: " + windVal + (metarData.pressure !== null ? " · " + metarData.pressure + " hPa" : ""));
         } else if (c) {
             var feels = (c.feelsLike !== null && c.feelsLike !== undefined) ? Math.round(c.feelsLike) + "°C" : "--";
             var rain = (c.precipitation !== null && c.precipitation !== undefined) ? c.precipitation.toFixed(1) + " mm" : "0.0 mm";

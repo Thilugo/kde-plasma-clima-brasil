@@ -24,7 +24,11 @@ Item {
     readonly property bool hasAnyData: plasmoidItem ? plasmoidItem.hasAnyData : false
     readonly property bool isLoading: plasmoidItem ? (plasmoidItem.loading || plasmoidItem.inmetLoading || plasmoidItem.metarLoading) : false
     readonly property var currentData: hasWeather ? weatherData.current : null
-    readonly property var hourlyList: hasWeather && weatherData.hourly ? weatherData.hourly : []
+    readonly property var hourlyList: WeatherProvider.calibrateHourlyWithMetar(
+        hasWeather && weatherData.hourly ? weatherData.hourly : [],
+        currentData,
+        hasMetar ? metarData : null
+    )
     readonly property var dailyList: WeatherProvider.mergeDailyForecast(
         hasWeather && weatherData.daily ? weatherData.daily : [],
         inmetForecast,
@@ -377,12 +381,13 @@ Item {
                                 }
 
                                 PlasmaComponents3.Label {
-                                    visible: root.currentData !== null
-                                        && root.currentData.feelsLike !== null
-                                        && root.currentData.feelsLike !== undefined
+                                    visible: root.plasmoidItem !== null
+                                        && root.plasmoidItem !== undefined
+                                        && root.plasmoidItem.currentFeelsLike !== null
+                                        && root.plasmoidItem.currentFeelsLike !== undefined
                                     opacity: 0.8
                                     font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    text: "Sensação " + (root.currentData ? root.fmtTemp(root.currentData.feelsLike) : "--°")
+                                    text: "Sensação " + root.fmtTemp(root.plasmoidItem ? root.plasmoidItem.currentFeelsLike : null)
                                 }
 
                                 PlasmaComponents3.Label {
@@ -717,9 +722,8 @@ Item {
                             PlasmaComponents3.Label {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: modelData.label || ""
-                                font.bold: index === 0
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                opacity: index === 0 ? 1.0 : 0.8
+                                opacity: 0.82
                             }
 
                             Kirigami.Icon {

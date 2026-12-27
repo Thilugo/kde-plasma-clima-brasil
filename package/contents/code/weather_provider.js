@@ -151,8 +151,9 @@ function parseOpenMeteoResponse(raw, sourceLabel) {
         var currentHourPrefix = (c.time || "").slice(0, 13);
         var startIdx = 0;
         if (currentHourPrefix.length === 13) {
+            startIdx = times.length;
             for (var i = 0; i < times.length; i++) {
-                if (times[i] && times[i].slice(0, 13) >= currentHourPrefix) {
+                if (times[i] && times[i].slice(0, 13) > currentHourPrefix) {
                     startIdx = i;
                     break;
                 }
@@ -161,7 +162,7 @@ function parseOpenMeteoResponse(raw, sourceLabel) {
         var endIdx = Math.min(times.length, startIdx + 12);
         for (var h = startIdx; h < endIdx; h++) {
             var t = times[h] || "";
-            var label = h === startIdx ? "Agora" : t.slice(11, 16);
+            var label = t.slice(11, 16);
             hourly.push({
                 time: t,
                 label: label,
@@ -716,6 +717,88 @@ function fetchInmetAlerts(ibge, forceRefresh, onSuccess, onError) {
 }
 
 var METAR_MAX_AGE_MS = 3 * 3600 * 1000;
+var HOURLY_BIAS_HORIZON_HOURS = 4.0;
+var HOURLY_BIAS_MAX_ABS = 12.0;
+
+function _parseIsoDateTimeAsUtcMs(isoStr) {
+    if (!isoStr || typeof isoStr !== "string") {
+        return null;
+    }
+    var m = isoStr.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) {
+        return null;
+    }
+    return Date.UTC(
+        parseInt(m[1], 10),
+        parseInt(m[2], 10) - 1,
+        parseInt(m[3], 10),
+        parseInt(m[4], 10),
+        parseInt(m[5], 10)
+    );
+}
+
+function computeApparentTemperature(tempC, humidityPct, windKmh) {
+    if (tempC === null || tempC === undefined || isNaN(tempC)) {
+        return null;
+    }
+    var t = Number(tempC);
+    var vKmh = (windKmh !== null && windKmh !== undefined && !isNaN(windKmh))
+        ? Math.max(0, Number(windKmh))
+        : 0;
+    if (humidityPct !== null && humidityPct !== undefined && !isNaN(humidityPct)) {
+        var rh = Math.max(0, Math.min(100, Number(humidityPct)));
+        var e = (rh / 100.0) * 6.105 * Math.exp((17.27 * t) / (237.7 + t));
+        var vMs = vKmh / 3.6;
+        var at = t + 0.33 * e - 0.70 * vMs - 4.00;
+        return Math.round(at * 10) / 10;
+    }
+    if (t <= 10 && vKmh > 4.8) {
+        var wc = 13.12 + 0.6215 * t - 11.37 * Math.pow(vKmh, 0.16) + 0.3965 * t * Math.pow(vKmh, 0.16);
+        return Math.round(wc * 10) / 10;
+    }
+    return Math.round(t * 10) / 10;
+}
+
+function calibrateHourlyWithMetar(hourlyList, openMeteoCurrent, metarData) {
+    if (!Array.isArray(hourlyList) || hourlyList.length === 0) {
+        return [];
+    }
+    if (!metarData || metarData.temperature === null || metarData.temperature === undefined
+            || !openMeteoCurrent || openMeteoCurrent.temperature === null || openMeteoCurrent.temperature === undefined) {
+        return hourlyList;
+    }
+    var rawBias = Number(metarData.temperature) - Number(openMeteoCurrent.temperature);
+    if (isNaN(rawBias) || Math.abs(rawBias) < 0.05) {
+        return hourlyList;
+    }
+    var bias = Math.max(-HOURLY_BIAS_MAX_ABS, Math.min(HOURLY_BIAS_MAX_ABS, rawBias));
+    var baseMs = _parseIsoDateTimeAsUtcMs(openMeteoCurrent.time);
+    var out = [];
+    for (var i = 0; i < hourlyList.length; i++) {
+        var item = hourlyList[i];
+        var itemMs = item ? _parseIsoDateTimeAsUtcMs(item.time) : null;
+        var deltaHours = (baseMs !== null && itemMs !== null)
+            ? Math.max(0, (itemMs - baseMs) / 3600000.0)
+            : (i + 1);
+        var weight = deltaHours < HOURLY_BIAS_HORIZON_HOURS
+            ? (1.0 - deltaHours / HOURLY_BIAS_HORIZON_HOURS)
+            : 0;
+        var calibratedTemp = item.temperature;
+        if (item.temperature !== null && item.temperature !== undefined && !isNaN(item.temperature) && weight > 0) {
+            calibratedTemp = Math.round((Number(item.temperature) + bias * weight) * 10) / 10;
+        }
+        out.push({
+            time: item.time,
+            label: item.label,
+            temperature: calibratedTemp,
+            precipProb: item.precipProb,
+            precipitation: item.precipitation,
+            weatherCode: item.weatherCode,
+            isDay: item.isDay
+        });
+    }
+    return out;
+}
 
 function _parseMetarNumber(tok) {
     if (!tok || typeof tok !== "string") {
@@ -841,11 +924,14 @@ function parseMetar(rawText, airport) {
         }
     }
 
+    var feelsLike = computeApparentTemperature(temperature, humidity, windSpeed);
+
     return {
         icao: airport ? airport.icao : "",
         airportName: airport ? airport.name : "",
         distanceKm: airport ? airport.distanceKm : 0,
         temperature: temperature,
+        feelsLike: feelsLike,
         dewpoint: dewpoint,
         humidity: humidity,
         windSpeed: windSpeed,
