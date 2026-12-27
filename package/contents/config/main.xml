@@ -28,7 +28,7 @@
             <default>true</default>
         </entry>
         <entry name="radarZoom" type="Int">
-            <default>6</default>
+            <default>7</default>
         </entry>
         <entry name="enableInmetAlerts" type="Bool">
             <default>true</default>

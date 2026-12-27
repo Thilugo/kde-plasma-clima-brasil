@@ -27,6 +27,12 @@ PlasmoidItem {
     property string radarError: ""
     property string lastUpdatedText: ""
 
+    property double lastSuccessEpochMs: 0
+    property string lastRefreshDateKey: ""
+    property int currentHour: new Date().getHours()
+    property int startupRetryStep: 0
+    readonly property var startupRetryDelays: [5000, 15000, 35000, 60000]
+
     readonly property bool hasCity: String(Plasmoid.configuration.cityIbge || "").trim().length > 0
         && String(Plasmoid.configuration.cityName || "").trim().length > 0
     readonly property bool inmetLoading: inmetForecastLoading || inmetAlertsLoading
@@ -57,11 +63,11 @@ PlasmoidItem {
         && inmetForecast.todayPeriods.length > 0
     readonly property bool hasAnyData: hasInmet || hasMetar || hasWeather
     readonly property var activeInmetPeriod: hasInmet
-        ? WeatherProvider.getCurrentInmetPeriod(inmetForecast.todayPeriods)
+        ? WeatherProvider.getCurrentInmetPeriod(inmetForecast.todayPeriods, root.currentHour)
         : null
     readonly property bool isDayNow: hasWeather
         ? Boolean(weatherData.current.isDay)
-        : (new Date().getHours() >= 6 && new Date().getHours() < 18)
+        : (root.currentHour >= 6 && root.currentHour < 18)
 
     readonly property string errorMessage: (!hasAnyData && !loading && !inmetForecastLoading && !metarLoading)
         ? (inmetError.length > 0 ? inmetError : openMeteoError)
@@ -187,7 +193,33 @@ PlasmoidItem {
         plasmoidItem: root
     }
 
+    function localDateKey() {
+        return WeatherProvider.getLocalTodayIso();
+    }
+
+    function markRefreshSuccess(updatedAtText) {
+        root.lastSuccessEpochMs = Date.now();
+        root.lastRefreshDateKey = localDateKey();
+        if (updatedAtText && updatedAtText.length > 0) {
+            root.lastUpdatedText = updatedAtText;
+        }
+        if (root.hasWeather && root.inmetForecastOk && root.radarData !== null) {
+            startupRetryTimer.stop();
+        }
+    }
+
+    function scheduleStartupRetries() {
+        if (!root.hasCity) {
+            startupRetryTimer.stop();
+            return;
+        }
+        root.startupRetryStep = 0;
+        startupRetryTimer.interval = root.startupRetryDelays[0];
+        startupRetryTimer.restart();
+    }
+
     function clearData() {
+        startupRetryTimer.stop();
         root.weatherData = null;
         root.radarData = null;
         root.inmetForecast = null;
@@ -203,6 +235,9 @@ PlasmoidItem {
         root.inmetError = "";
         root.radarError = "";
         root.lastUpdatedText = "";
+        root.lastSuccessEpochMs = 0;
+        root.lastRefreshDateKey = "";
+        root.startupRetryStep = 0;
     }
 
     function refreshMetar() {
@@ -223,7 +258,7 @@ PlasmoidItem {
                     return;
                 }
                 root.metarData = data;
-                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.markRefreshSuccess(data.updatedAt);
                 root.metarLoading = false;
             },
             function() {
@@ -260,7 +295,7 @@ PlasmoidItem {
                     return;
                 }
                 root.weatherData = data;
-                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.markRefreshSuccess(data.updatedAt);
                 root.openMeteoError = "";
                 root.loading = false;
             },
@@ -289,6 +324,9 @@ PlasmoidItem {
                 root.radarData = data;
                 root.radarError = "";
                 root.radarLoading = false;
+                if (root.hasWeather && root.inmetForecastOk) {
+                    startupRetryTimer.stop();
+                }
             },
             function(errMsg) {
                 root.radarError = errMsg || "Radar indisponível.";
@@ -321,7 +359,7 @@ PlasmoidItem {
                 root.inmetForecast = data;
                 root.inmetForecastOk = true;
                 root.inmetError = "";
-                root.lastUpdatedText = data.updatedAt || root.lastUpdatedText;
+                root.markRefreshSuccess(data.updatedAt);
                 root.inmetForecastLoading = false;
             },
             function(errMsg) {
@@ -364,6 +402,7 @@ PlasmoidItem {
             clearData();
             return;
         }
+        root.currentHour = new Date().getHours();
         refreshInmet(Boolean(forceAlerts));
         refreshMetar();
         refreshWeather();
@@ -381,6 +420,78 @@ PlasmoidItem {
         Plasmoid.configuration.longitude = Number(cityObj.lon);
     }
 
+    onExpandedChanged: {
+        if (!root.expanded || !root.hasCity) {
+            return;
+        }
+        root.currentHour = new Date().getHours();
+        var ageMs = root.lastSuccessEpochMs > 0 ? (Date.now() - root.lastSuccessEpochMs) : Infinity;
+        var refreshIntervalMs = Math.max(5, Plasmoid.configuration.refreshMinutes) * 60000;
+        var missingCore = !root.hasWeather || !root.inmetForecastOk || root.radarData === null;
+        if (root.lastSuccessEpochMs === 0
+                || ageMs >= refreshIntervalMs
+                || (ageMs >= 120000 && missingCore)
+                || root.lastRefreshDateKey !== root.localDateKey()) {
+            root.refreshAll(true);
+        }
+    }
+
+    // Retries automatically right after boot/login so data refreshes once network/Wi-Fi connects
+    Timer {
+        id: startupRetryTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!root.hasCity) {
+                return;
+            }
+            if (root.hasWeather && root.inmetForecastOk && root.radarData !== null) {
+                return;
+            }
+            root.currentHour = new Date().getHours();
+            if (!root.inmetForecastOk && !root.inmetForecastLoading) {
+                root.refreshInmet(true);
+            }
+            if (!root.hasMetar && !root.metarLoading) {
+                root.refreshMetar();
+            }
+            if (!root.hasWeather && !root.loading) {
+                root.refreshWeather();
+            }
+            if (root.radarData === null && !root.radarLoading) {
+                root.refreshRadar();
+            }
+            var nextStep = root.startupRetryStep + 1;
+            if (nextStep < root.startupRetryDelays.length) {
+                root.startupRetryStep = nextStep;
+                startupRetryTimer.interval = root.startupRetryDelays[nextStep];
+                startupRetryTimer.restart();
+            }
+        }
+    }
+
+    // Detects suspend/hibernate wake-ups, midnight date rollovers, hour changes, and stale METAR readings
+    Timer {
+        id: watchdogTimer
+        interval: 60000
+        repeat: true
+        running: root.hasCity
+        onTriggered: {
+            root.currentHour = new Date().getHours();
+            if (root.hasMetar && root.metarData.observedTimestampMs > 0
+                    && (Date.now() - root.metarData.observedTimestampMs) > WeatherProvider.METAR_MAX_AGE_MS) {
+                root.metarData = null;
+            }
+            var refreshIntervalMs = Math.max(5, Plasmoid.configuration.refreshMinutes) * 60000;
+            var ageMs = root.lastSuccessEpochMs > 0 ? (Date.now() - root.lastSuccessEpochMs) : Infinity;
+            if (root.lastSuccessEpochMs === 0
+                    || ageMs >= refreshIntervalMs
+                    || root.lastRefreshDateKey !== root.localDateKey()) {
+                root.refreshAll(true);
+            }
+        }
+    }
+
     Timer {
         id: refreshTimer
         interval: Math.max(5, Plasmoid.configuration.refreshMinutes) * 60000
@@ -393,16 +504,23 @@ PlasmoidItem {
         id: configDebounceTimer
         interval: 120
         repeat: false
-        onTriggered: root.refreshAll(false)
+        onTriggered: {
+            root.refreshAll(false);
+            root.scheduleStartupRetries();
+        }
     }
 
     Connections {
         target: Plasmoid.configuration
         function onCityIbgeChanged() {
+            root.weatherData = null;
             root.inmetForecast = null;
             root.inmetForecastOk = false;
             root.inmetAlerts = [];
             root.metarData = null;
+            root.lastSuccessEpochMs = 0;
+            root.lastRefreshDateKey = "";
+            root.startupRetryStep = 0;
             configDebounceTimer.restart();
         }
         function onCityUfChanged() {
@@ -424,5 +542,6 @@ PlasmoidItem {
 
     Component.onCompleted: {
         refreshAll(true);
+        scheduleStartupRetries();
     }
 }

@@ -193,18 +193,38 @@ PlasmaExtras.Representation {
                 spacing: Kirigami.Units.smallSpacing
 
                 PlasmaComponents3.Label {
+                    visible: mainTabBar.currentIndex === 0
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     opacity: 0.72
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    textFormat: Text.PlainText
                     text: {
-                        if (mainTabBar.currentIndex === 1) {
-                            return "RainViewer · Esri";
-                        }
                         var src = root.plasmoidItem ? root.plasmoidItem.sourceLabel : "Open-Meteo";
                         var upd = root.plasmoidItem ? root.plasmoidItem.lastUpdatedText : "";
                         return src + (upd.length > 0 ? " · " + upd : "");
                     }
+                }
+
+                PlasmaComponents3.Label {
+                    id: radarCreditsLabel
+                    visible: mainTabBar.currentIndex === 1
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    opacity: 0.78
+                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                    textFormat: Text.RichText
+                    linkColor: Kirigami.Theme.linkColor
+                    text: "Radar: <a href=\"https://www.rainviewer.com/\">RainViewer</a> · Mapa: Esri, HERE, Garmin, © OpenStreetMap"
+                    onLinkActivated: link => Qt.openUrlExternally(link)
+
+                    HoverHandler {
+                        id: radarCreditsHover
+                        cursorShape: radarCreditsLabel.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+
+                    QQC2.ToolTip.visible: radarCreditsHover.hovered
+                    QQC2.ToolTip.text: "Weather data by RainViewer · Sources: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community"
                 }
 
                 PlasmaComponents3.BusyIndicator {
@@ -275,7 +295,6 @@ PlasmaExtras.Representation {
                     PlasmaComponents3.ComboBox {
                         id: ufFilterCombo
                         Layout.preferredWidth: 92
-                        implicitContentWidthPolicy: QQC2.ComboBox.WidestText
                         model: BrasilCities.STATES
                         onActivated: root.updateCityFilter()
                     }

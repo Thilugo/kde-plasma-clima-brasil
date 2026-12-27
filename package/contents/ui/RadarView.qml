@@ -14,17 +14,19 @@ Item {
     property var plasmoidItem
     property bool isActiveTab: false
 
-    // RainViewer free public API supports zoom levels up to z=7 (with 512px high-DPI tiles).
+    // Only two zoom levels: Região (z=7) and Município (z=10).
+    // RainViewer free public API max native zoom is z=7 (512px tiles); Município over-zooms z=7 cleanly over native z=10 Esri tiles.
     function normalizeRadarZoom(z) {
-        if (z === 4 || z === 6 || z === 7) {
-            return z;
-        }
-        return z === 8 ? 7 : 6;
+        return z === 10 ? 10 : 7;
     }
 
     property int zoomLevel: normalizeRadarZoom(Plasmoid.configuration.radarZoom)
     property int currentFrameIndex: -1
     property bool isPlaying: false
+
+    readonly property int radarZoom: Math.min(root.zoomLevel, 7)
+    readonly property int radarScale: Math.pow(2, root.zoomLevel - root.radarZoom)
+    readonly property int radarTilePx: 256 * root.radarScale
 
     readonly property bool hasCity: plasmoidItem ? plasmoidItem.hasCity : false
     readonly property var radarData: plasmoidItem ? plasmoidItem.radarData : null
@@ -41,6 +43,12 @@ Item {
         Plasmoid.configuration.latitude,
         Plasmoid.configuration.longitude,
         root.zoomLevel
+    )
+
+    readonly property var radarTileInfo: WeatherProvider.latLonToTile(
+        Plasmoid.configuration.latitude,
+        Plasmoid.configuration.longitude,
+        root.radarZoom
     )
 
     readonly property bool isDarkTheme: Kirigami.Theme.backgroundColor.hslLightness < 0.5
@@ -71,7 +79,7 @@ Item {
     }
 
     onFramesChanged: {
-        if (frames.length > 0 && (currentFrameIndex < 0 || currentFrameIndex >= frames.length)) {
+        if (frames.length > 0 && (!root.isPlaying || currentFrameIndex < 0 || currentFrameIndex >= frames.length)) {
             currentFrameIndex = frames.length - 1;
         }
     }
@@ -113,15 +121,15 @@ Item {
                                   Kirigami.Theme.textColor.b, 0.16)
             border.width: 1
 
-            // 3x3 slippy tile container centered accurately on selected city coordinates
+            // Layer 1: Native Esri Canvas base map (z=7 or z=10) — note ArcGIS order: z/y/x
             Item {
-                id: tileGrid
+                id: baseTileGrid
+                z: 1
                 width: 768
                 height: 768
                 x: Math.round(mapViewport.width / 2 - (256 + root.tileInfo.fracX * 256))
                 y: Math.round(mapViewport.height / 2 - (256 + root.tileInfo.fracY * 256))
 
-                // Layer 1: Esri Canvas base map (land, coast, roads) — note ArcGIS order: z/y/x
                 Repeater {
                     model: 9
                     delegate: Image {
@@ -141,31 +149,48 @@ Item {
                             : ""
                     }
                 }
+            }
 
-                // Layer 2: RainViewer free radar overlay (256px at z=4,6 for fast animation; 512px HiDPI at z=7, max z=7)
+            // Layer 2: RainViewer free radar overlay (512px z=7 tiles over-zoomed cleanly when Município z=10 is active)
+            Item {
+                id: radarTileGrid
+                z: 2
+                width: root.radarTilePx * 3
+                height: root.radarTilePx * 3
+                x: Math.round(mapViewport.width / 2 - (root.radarTilePx + root.radarTileInfo.fracX * root.radarTilePx))
+                y: Math.round(mapViewport.height / 2 - (root.radarTilePx + root.radarTileInfo.fracY * root.radarTilePx))
+
                 Repeater {
                     model: 9
                     delegate: Image {
                         readonly property int col: index % 3
                         readonly property int row: Math.floor(index / 3)
-                        readonly property int tx: root.wrapTileX(root.tileInfo.tileX + (col - 1), root.zoomLevel)
-                        readonly property int ty: root.tileInfo.tileY + (row - 1)
-                        readonly property int rvSize: root.zoomLevel === 7 ? 512 : 256
-                        x: col * 256
-                        y: row * 256
-                        width: 256
-                        height: 256
+                        readonly property int tx: root.wrapTileX(root.radarTileInfo.tileX + (col - 1), root.radarZoom)
+                        readonly property int ty: root.radarTileInfo.tileY + (row - 1)
+                        x: col * root.radarTilePx
+                        y: row * root.radarTilePx
+                        width: root.radarTilePx
+                        height: root.radarTilePx
                         opacity: 0.82
                         asynchronous: true
                         cache: true
                         smooth: true
-                        source: (root.hasCity && root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.zoomLevel))
-                            ? root.radarHost + root.activeFrame.path + "/" + rvSize + "/" + root.zoomLevel + "/" + tx + "/" + ty + "/2/1_1.png"
+                        source: (root.hasCity && root.radarHost.length > 0 && root.activeFrame && root.validTileY(ty, root.radarZoom))
+                            ? root.radarHost + root.activeFrame.path + "/512/" + root.radarZoom + "/" + tx + "/" + ty + "/2/1_1.png"
                             : ""
                     }
                 }
+            }
 
-                // Layer 3: Esri Canvas transparent reference labels (city names & borders sharp on top of radar!)
+            // Layer 3: Native Esri Canvas transparent reference labels (city names & borders sharp on top of radar)
+            Item {
+                id: refTileGrid
+                z: 3
+                width: 768
+                height: 768
+                x: Math.round(mapViewport.width / 2 - (256 + root.tileInfo.fracX * 256))
+                y: Math.round(mapViewport.height / 2 - (256 + root.tileInfo.fracY * 256))
+
                 Repeater {
                     model: 9
                     delegate: Image {
@@ -234,7 +259,7 @@ Item {
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     font.bold: true
                     text: Plasmoid.configuration.cityName + " - " + Plasmoid.configuration.cityUf
-                        + " · " + (root.zoomLevel === 4 ? "Brasil" : (root.zoomLevel === 7 ? "Região" : "Estado"))
+                        + " · " + (root.zoomLevel === 10 ? "Município" : "Região")
                 }
             }
 
@@ -357,38 +382,26 @@ Item {
             spacing: 4
 
             PlasmaComponents3.Button {
-                text: "Brasil"
-                checkable: true
-                checked: root.zoomLevel === 4
-                leftPadding: 8
-                rightPadding: 8
-                onClicked: {
-                    root.zoomLevel = 4;
-                    Plasmoid.configuration.radarZoom = 4;
-                }
-            }
-
-            PlasmaComponents3.Button {
-                text: "Estado"
-                checkable: true
-                checked: root.zoomLevel === 6
-                leftPadding: 8
-                rightPadding: 8
-                onClicked: {
-                    root.zoomLevel = 6;
-                    Plasmoid.configuration.radarZoom = 6;
-                }
-            }
-
-            PlasmaComponents3.Button {
                 text: "Região"
                 checkable: true
                 checked: root.zoomLevel === 7
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: 10
+                rightPadding: 10
                 onClicked: {
                     root.zoomLevel = 7;
                     Plasmoid.configuration.radarZoom = 7;
+                }
+            }
+
+            PlasmaComponents3.Button {
+                text: "Município"
+                checkable: true
+                checked: root.zoomLevel === 10
+                leftPadding: 10
+                rightPadding: 10
+                onClicked: {
+                    root.zoomLevel = 10;
+                    Plasmoid.configuration.radarZoom = 10;
                 }
             }
 

@@ -87,15 +87,32 @@ function parseIsoDateLocal(dateStr) {
     return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
 }
 
-function getDayLabel(dateStr, index) {
-    if (index === 0) {
+function getLocalTodayIso() {
+    var now = new Date();
+    return now.getFullYear() + "-" + pad2(now.getMonth() + 1) + "-" + pad2(now.getDate());
+}
+
+function getDayLabel(dateStr, fallbackIndex) {
+    if (!dateStr || typeof dateStr !== "string") {
+        if (fallbackIndex === 0) {
+            return "Hoje";
+        }
+        if (fallbackIndex === 1) {
+            return "Amanhã";
+        }
+        return "";
+    }
+    var target = parseIsoDateLocal(dateStr);
+    var now = new Date();
+    var todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var diffDays = Math.round((target.getTime() - todayMidnight.getTime()) / 86400000);
+    if (diffDays === 0) {
         return "Hoje";
     }
-    if (index === 1) {
+    if (diffDays === 1) {
         return "Amanhã";
     }
-    var d = parseIsoDateLocal(dateStr);
-    return WEEKDAYS_PT[d.getDay()];
+    return WEEKDAYS_PT[target.getDay()];
 }
 
 function buildOpenMeteoUrl(lat, lon) {
@@ -189,6 +206,21 @@ function parseOpenMeteoResponse(raw, sourceLabel) {
 
 function httpGetText(url, timeoutMs, onSuccess, onError) {
     var xhr = new XMLHttpRequest();
+    var settled = false;
+    function finishSuccess(text) {
+        if (settled) {
+            return;
+        }
+        settled = true;
+        onSuccess(text);
+    }
+    function finishError(msg) {
+        if (settled) {
+            return;
+        }
+        settled = true;
+        onError(msg);
+    }
     xhr.timeout = timeoutMs || 12000;
     xhr.open("GET", url, true);
     xhr.setRequestHeader("User-Agent", DEFAULT_USER_AGENT);
@@ -197,22 +229,37 @@ function httpGetText(url, timeoutMs, onSuccess, onError) {
             return;
         }
         if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
-            onSuccess(xhr.responseText);
+            finishSuccess(xhr.responseText);
         } else {
-            onError("Falha na requisição (HTTP " + xhr.status + ")");
+            finishError("Falha na requisição (HTTP " + xhr.status + ")");
         }
     };
     xhr.ontimeout = function() {
-        onError("Tempo esgotado ao consultar o serviço.");
+        finishError("Tempo esgotado ao consultar o serviço.");
     };
     xhr.onerror = function() {
-        onError("Sem conexão com o serviço.");
+        finishError("Sem conexão com o serviço.");
     };
     xhr.send();
 }
 
 function httpGetJson(url, timeoutMs, onSuccess, onError) {
     var xhr = new XMLHttpRequest();
+    var settled = false;
+    function finishSuccess(data) {
+        if (settled) {
+            return;
+        }
+        settled = true;
+        onSuccess(data);
+    }
+    function finishError(msg) {
+        if (settled) {
+            return;
+        }
+        settled = true;
+        onError(msg);
+    }
     xhr.timeout = timeoutMs || 15000;
     xhr.open("GET", url, true);
     xhr.setRequestHeader("User-Agent", DEFAULT_USER_AGENT);
@@ -224,19 +271,19 @@ function httpGetJson(url, timeoutMs, onSuccess, onError) {
         if (xhr.status >= 200 && xhr.status < 300) {
             try {
                 var parsed = JSON.parse(xhr.responseText);
-                onSuccess(parsed);
+                finishSuccess(parsed);
             } catch (e) {
-                onError("Erro ao interpretar resposta JSON: " + e.message);
+                finishError("Erro ao interpretar resposta JSON: " + e.message);
             }
         } else {
-            onError("Falha na requisição (HTTP " + xhr.status + ")");
+            finishError("Falha na requisição (HTTP " + xhr.status + ")");
         }
     };
     xhr.ontimeout = function() {
-        onError("Tempo esgotado ao consultar o serviço.");
+        finishError("Tempo esgotado ao consultar o serviço.");
     };
     xhr.onerror = function() {
-        onError("Sem conexão com o serviço.");
+        finishError("Sem conexão com o serviço.");
     };
     xhr.send();
 }
@@ -385,7 +432,27 @@ function parseInmetForecast(raw, ibge) {
         { key: "noite", label: "Noite" }
     ];
 
-    var firstDay = entries[0].data;
+    var todayIso = getLocalTodayIso();
+    var todayIdx = -1;
+    for (var ti = 0; ti < entries.length; ti++) {
+        if (entries[ti].iso === todayIso) {
+            todayIdx = ti;
+            break;
+        }
+    }
+    if (todayIdx === -1) {
+        for (var tj = 0; tj < entries.length; tj++) {
+            if (entries[tj].iso >= todayIso) {
+                todayIdx = tj;
+                break;
+            }
+        }
+    }
+    if (todayIdx === -1) {
+        todayIdx = 0;
+    }
+
+    var firstDay = entries[todayIdx].data;
     var hasPeriods = Boolean(firstDay.manha || firstDay.tarde || firstDay.noite);
     if (hasPeriods) {
         for (var p = 0; p < periodDefs.length; p++) {
@@ -424,7 +491,7 @@ function parseInmetForecast(raw, ibge) {
     }
 
     var dailyEntries = [];
-    for (var d = 0; d < entries.length; d++) {
+    for (var d = todayIdx; d < entries.length; d++) {
         var dayData = entries[d].data;
         var chosen = dayData.tarde || dayData.manha || dayData.noite || dayData;
         var parsedDay = _extractInmetPeriod(chosen, "dia", "Dia");
@@ -433,7 +500,7 @@ function parseInmetForecast(raw, ibge) {
             var dt = parseIsoDateLocal(entries[d].iso);
             dailyEntries.push({
                 date: entries[d].iso,
-                dayLabel: getDayLabel(entries[d].iso, d),
+                dayLabel: getDayLabel(entries[d].iso, d - todayIdx),
                 dateShort: pad2(dt.getDate()) + "/" + pad2(dt.getMonth() + 1),
                 resumo: parsedDay.resumo,
                 tempMax: parsedDay.tempMax,
@@ -457,11 +524,13 @@ function parseInmetForecast(raw, ibge) {
     };
 }
 
-function getCurrentInmetPeriod(todayPeriods) {
+function getCurrentInmetPeriod(todayPeriods, hourOverride) {
     if (!Array.isArray(todayPeriods) || todayPeriods.length === 0) {
         return null;
     }
-    var hour = new Date().getHours();
+    var hour = (hourOverride !== undefined && hourOverride !== null && !isNaN(hourOverride))
+        ? Number(hourOverride)
+        : new Date().getHours();
     var targetKey = hour < 12 ? "manha" : (hour < 18 ? "tarde" : "noite");
     for (var i = 0; i < todayPeriods.length; i++) {
         if (todayPeriods[i] && todayPeriods[i].key === targetKey) {
@@ -783,6 +852,7 @@ function parseMetar(rawText, airport) {
         windDirection: windDirection,
         windVariable: windVariable,
         pressure: pressure,
+        observedTimestampMs: ts.timestampMs,
         observedAt: ts.observedAt,
         updatedAt: formatCurrentTime(new Date()),
         raw: metarLine
@@ -792,32 +862,15 @@ function parseMetar(rawText, airport) {
 function _fetchAirportMetar(airport, onSuccess, onFail) {
     var icao = encodeURIComponent(String(airport.icao || "").toUpperCase());
     var tgftpUrl = "https://tgftp.nws.noaa.gov/data/observations/metar/stations/" + icao + ".TXT";
-    var vatsimUrl = "https://metar.vatsim.net/metar.php?id=" + icao;
 
     httpGetText(tgftpUrl, 10000, function(txt) {
         var parsed = parseMetar(txt, airport);
         if (parsed) {
             onSuccess(parsed);
-            return;
+        } else {
+            onFail();
         }
-        httpGetText(vatsimUrl, 10000, function(vtxt) {
-            var vparsed = parseMetar(vtxt, airport);
-            if (vparsed) {
-                onSuccess(vparsed);
-            } else {
-                onFail();
-            }
-        }, onFail);
-    }, function() {
-        httpGetText(vatsimUrl, 10000, function(vtxt) {
-            var vparsed = parseMetar(vtxt, airport);
-            if (vparsed) {
-                onSuccess(vparsed);
-            } else {
-                onFail();
-            }
-        }, onFail);
-    });
+    }, onFail);
 }
 
 function fetchNearestMetar(lat, lon, airportsModule, onSuccess, onNotFound) {

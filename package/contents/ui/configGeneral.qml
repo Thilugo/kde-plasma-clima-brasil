@@ -66,7 +66,6 @@ KCM.SimpleKCM {
                 PlasmaComponents3.ComboBox {
                     id: configUfFilter
                     Layout.preferredWidth: 96
-                    implicitContentWidthPolicy: QQC2.ComboBox.WidestText
                     model: BrasilCities.STATES
                     onActivated: root.updateFilter()
                 }
