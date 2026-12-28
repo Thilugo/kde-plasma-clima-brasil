@@ -106,3 +106,212 @@ function getIconFromInmetSummary(resumo, isDay) {
     }
     return "";
 }
+
+function getMetarConditionInfo(weatherTokens, skyCover, isDay) {
+    var dayFlag = (isDay === undefined || isDay === null) ? true : Boolean(isDay);
+    var tokens = [];
+    if (Array.isArray(weatherTokens)) {
+        for (var i = 0; i < weatherTokens.length; i++) {
+            var raw = String(weatherTokens[i] || "").trim().toUpperCase();
+            if (raw.length > 0) {
+                tokens.push(raw);
+            }
+        }
+    }
+
+    if (tokens.length > 0) {
+        var hasTs = false;
+        var hasHeavyTs = false;
+        var hasTsPrecip = false;
+        var hasVcTs = false;
+        var hasHail = false;
+        var hasSqFc = false;
+        var hasFzRa = false;
+        var hasFzDz = false;
+        var hasSnow = false;
+        var precipRank = 0;
+        var precipIcon = "";
+        var precipDesc = "";
+        var obsRank = 0;
+        var obsDesc = "";
+
+        for (var j = 0; j < tokens.length; j++) {
+            var t = tokens[j];
+            var isHeavy = t.charAt(0) === "+";
+            var isLight = t.charAt(0) === "-";
+            var isVc = t.indexOf("VC") === 0;
+
+            if (t.indexOf("GR") !== -1 || t.indexOf("GS") !== -1) {
+                hasHail = true;
+            }
+            if (t.indexOf("TS") !== -1) {
+                hasTs = true;
+                if (isHeavy) {
+                    hasHeavyTs = true;
+                }
+                if (t.indexOf("RA") !== -1 || t.indexOf("SH") !== -1 || t.indexOf("DZ") !== -1) {
+                    hasTsPrecip = true;
+                }
+                if (t === "VCTS") {
+                    hasVcTs = true;
+                }
+            }
+            if (t.indexOf("SQ") !== -1 || t.indexOf("FC") !== -1) {
+                hasSqFc = true;
+            }
+
+            if (t.indexOf("FZ") !== -1 && t.indexOf("RA") !== -1) {
+                hasFzRa = true;
+            } else if (t.indexOf("FZ") !== -1 && t.indexOf("DZ") !== -1) {
+                hasFzDz = true;
+            }
+
+            if (t.indexOf("SN") !== -1 || t.indexOf("SG") !== -1 || t.indexOf("PL") !== -1 || t.indexOf("IC") !== -1) {
+                hasSnow = true;
+            }
+
+            if (t.indexOf("RA") !== -1 || t.indexOf("SH") !== -1 || t.indexOf("DZ") !== -1 || t.indexOf("UP") !== -1) {
+                var r = 0;
+                var ic = "";
+                var ds = "";
+                var isSh = t.indexOf("SH") !== -1;
+                var isRa = t.indexOf("RA") !== -1;
+                var isDz = t.indexOf("DZ") !== -1;
+
+                if (isHeavy && isSh && isRa) {
+                    r = 9;
+                    ic = dayFlag ? "weather-showers-day" : "weather-showers-night";
+                    ds = "Pancadas de chuva fortes";
+                } else if (isHeavy && isRa) {
+                    r = 8;
+                    ic = dayFlag ? "weather-showers-day" : "weather-showers-night";
+                    ds = "Chuva forte";
+                } else if (!isLight && !isVc && isSh && isRa) {
+                    r = 7;
+                    ic = dayFlag ? "weather-showers-day" : "weather-showers-night";
+                    ds = "Pancadas de chuva";
+                } else if (!isLight && !isVc && isRa) {
+                    r = 6;
+                    ic = dayFlag ? "weather-showers-day" : "weather-showers-night";
+                    ds = "Chuva";
+                } else if (isHeavy && isDz) {
+                    r = 5;
+                    ic = dayFlag ? "weather-showers-day" : "weather-showers-night";
+                    ds = "Garoa intensa";
+                } else if (isLight && isSh && isRa) {
+                    r = 4;
+                    ic = dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+                    ds = "Pancadas de chuva leves";
+                } else if (t === "VCSH" || (isVc && isRa)) {
+                    r = 3;
+                    ic = dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+                    ds = "Pancadas nas proximidades";
+                } else if (isLight && isRa) {
+                    r = 3;
+                    ic = dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+                    ds = "Chuva fraca";
+                } else if (isDz) {
+                    r = 2;
+                    ic = dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+                    ds = isLight ? "Garoa leve" : "Garoa";
+                } else if (t.indexOf("UP") !== -1) {
+                    r = 1;
+                    ic = dayFlag ? "weather-showers-scattered-day" : "weather-showers-scattered-night";
+                    ds = "Precipitação";
+                }
+
+                if (r > precipRank) {
+                    precipRank = r;
+                    precipIcon = ic;
+                    precipDesc = ds;
+                }
+            }
+
+            if (t.indexOf("FG") !== -1 && obsRank < 6) {
+                obsRank = 6;
+                obsDesc = "Nevoeiro";
+            } else if ((t.indexOf("DS") !== -1 || t.indexOf("SS") !== -1) && obsRank < 5) {
+                obsRank = 5;
+                obsDesc = "Tempestade de poeira";
+            } else if (t.indexOf("BR") !== -1 && obsRank < 4) {
+                obsRank = 4;
+                obsDesc = "Névoa úmida";
+            } else if (t.indexOf("HZ") !== -1 && obsRank < 3) {
+                obsRank = 3;
+                obsDesc = "Névoa seca";
+            } else if (t.indexOf("FU") !== -1 && obsRank < 2) {
+                obsRank = 2;
+                obsDesc = "Fumaça";
+            } else if ((t.indexOf("DU") !== -1 || t.indexOf("SA") !== -1 || t.indexOf("VA") !== -1 || t.indexOf("PO") !== -1) && obsRank < 1) {
+                obsRank = 1;
+                obsDesc = "Poeira em suspensão";
+            }
+        }
+
+        if (hasTs || hasHail || hasSqFc) {
+            var stormDesc = "Tempestade";
+            if (hasHail) {
+                stormDesc = hasTs ? "Tempestade com granizo" : "Granizo";
+            } else if (hasHeavyTs) {
+                stormDesc = "Tempestade forte";
+            } else if (hasTsPrecip) {
+                stormDesc = "Tempestade com chuva";
+            } else if (hasVcTs) {
+                stormDesc = "Trovoadas nas proximidades";
+            } else if (hasTs) {
+                stormDesc = "Trovoadas";
+            }
+            return {
+                icon: dayFlag ? "weather-storm-day" : "weather-storm-night",
+                desc: stormDesc
+            };
+        }
+
+        if (hasFzRa || hasFzDz) {
+            return {
+                icon: dayFlag ? "weather-freezing-rain-day" : "weather-freezing-rain-night",
+                desc: hasFzRa ? "Chuva congelante" : "Garoa congelante"
+            };
+        }
+
+        if (hasSnow) {
+            return {
+                icon: dayFlag ? "weather-snow-day" : "weather-snow-night",
+                desc: "Neve"
+            };
+        }
+
+        if (precipRank > 0) {
+            return {
+                icon: precipIcon,
+                desc: precipDesc
+            };
+        }
+
+        if (obsRank > 0) {
+            return {
+                icon: "weather-fog",
+                desc: obsDesc
+            };
+        }
+    }
+
+    var sky = String(skyCover || "").trim().toUpperCase();
+    if (sky === "OVC" || sky === "VV") {
+        return { icon: "weather-overcast", desc: "Encoberto" };
+    }
+    if (sky === "BKN") {
+        return { icon: dayFlag ? "weather-clouds" : "weather-clouds-night", desc: "Muitas nuvens" };
+    }
+    if (sky === "SCT") {
+        return { icon: dayFlag ? "weather-clouds" : "weather-clouds-night", desc: "Parcialmente nublado" };
+    }
+    if (sky === "FEW") {
+        return { icon: dayFlag ? "weather-few-clouds" : "weather-few-clouds-night", desc: "Poucas nuvens" };
+    }
+    if (sky === "CAVOK" || sky === "SKC" || sky === "CLR" || sky === "NSC" || sky === "NCD") {
+        return { icon: dayFlag ? "weather-clear" : "weather-clear-night", desc: "Céu limpo" };
+    }
+
+    return null;
+}

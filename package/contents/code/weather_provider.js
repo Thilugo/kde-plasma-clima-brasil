@@ -855,6 +855,84 @@ function _parseMetarTimestamp(rawText, metarLine) {
     return { timestampMs: 0, observedAt: "" };
 }
 
+function _parseMetarWeatherAndSky(metarLine) {
+    var weatherTokens = [];
+    var bestSky = "";
+    var bestSkyRank = -1;
+    if (!metarLine || typeof metarLine !== "string") {
+        return { weatherTokens: weatherTokens, skyCover: bestSky };
+    }
+
+    var body = metarLine.trim().toUpperCase();
+    var zMatch = body.match(/(?:^|\s)\d{6}Z(?=\s|$)/);
+    if (zMatch) {
+        body = body.slice(zMatch.index + zMatch[0].length);
+    } else {
+        body = body
+            .replace(/^(METAR|SPECI)\s+/, "")
+            .replace(/^COR\s+/, "")
+            .replace(/^[A-Z]{4}\s+/, "");
+    }
+
+    var tokens = body.trim().split(/\s+/);
+    var skyClearMap = { CAVOK: true, SKC: true, CLR: true, NSC: true, NCD: true };
+    var skyLayerRank = { FEW: 1, SCT: 2, BKN: 3, OVC: 4, VV: 4 };
+    var endMarkerMap = { TEMPO: true, BECMG: true, NOSIG: true, TREND: true, RMK: true, WS: true };
+    var wxRe = /^(\+|-|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PO|SQ|FC|SS|DS)+$/;
+    var tsOnlyRe = /^(\+|-|VC)?TS$/;
+
+    for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        if (!tok) {
+            continue;
+        }
+        if (/^M?\d{2}\/(M?\d{2}|\/\/)$/.test(tok)
+                || /^[QA]\d{4}$/.test(tok)
+                || endMarkerMap[tok]
+                || /^RE[A-Z]{2,}$/.test(tok)) {
+            break;
+        }
+        if (tok === "AUTO" || tok === "COR" || tok === "NDV" || tok === "NIL"
+                || /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/.test(tok)
+                || /^\d{3}V\d{3}$/.test(tok)
+                || /^\d{4}([NSEW]{1,2})?$/.test(tok)
+                || /^M?\d+(\/\d+)?SM$/.test(tok)
+                || /^\d+\/\d+SM$/.test(tok)
+                || tok === "////"
+                || /^R\d{2}[LCR]?\//.test(tok)) {
+            continue;
+        }
+
+        if (skyClearMap[tok]) {
+            if (bestSkyRank < 0) {
+                bestSkyRank = 0;
+                bestSky = tok;
+            }
+            continue;
+        }
+
+        var skyMatch = tok.match(/^(FEW|SCT|BKN|OVC|VV)(\d{3}|\/\/\/)(CB|TCU)?$/);
+        if (skyMatch) {
+            var code = skyMatch[1];
+            var rank = skyLayerRank[code];
+            if (rank > bestSkyRank) {
+                bestSkyRank = rank;
+                bestSky = code;
+            }
+            continue;
+        }
+
+        if (wxRe.test(tok) || tsOnlyRe.test(tok) || tok === "VCSH") {
+            weatherTokens.push(tok);
+        }
+    }
+
+    return {
+        weatherTokens: weatherTokens,
+        skyCover: bestSky
+    };
+}
+
 function parseMetar(rawText, airport) {
     if (!rawText || typeof rawText !== "string") {
         return null;
@@ -925,6 +1003,7 @@ function parseMetar(rawText, airport) {
     }
 
     var feelsLike = computeApparentTemperature(temperature, humidity, windSpeed);
+    var obs = _parseMetarWeatherAndSky(metarLine);
 
     return {
         icao: airport ? airport.icao : "",
@@ -938,6 +1017,8 @@ function parseMetar(rawText, airport) {
         windDirection: windDirection,
         windVariable: windVariable,
         pressure: pressure,
+        weatherTokens: obs.weatherTokens,
+        skyCover: obs.skyCover,
         observedTimestampMs: ts.timestampMs,
         observedAt: ts.observedAt,
         updatedAt: formatCurrentTime(new Date()),

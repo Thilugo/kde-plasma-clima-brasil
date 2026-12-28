@@ -65,6 +65,9 @@ PlasmoidItem {
     readonly property var activeInmetPeriod: hasInmet
         ? WeatherProvider.getCurrentInmetPeriod(inmetForecast.todayPeriods, root.currentHour)
         : null
+    readonly property var activeMetarCondition: hasMetar
+        ? WeatherCodes.getMetarConditionInfo(metarData.weatherTokens, metarData.skyCover, isDayNow)
+        : null
     readonly property bool isDayNow: hasWeather
         ? Boolean(weatherData.current.isDay)
         : (root.currentHour >= 6 && root.currentHour < 18)
@@ -76,6 +79,9 @@ PlasmoidItem {
     readonly property string currentIconName: {
         if (!hasCity) {
             return "weather-few-clouds";
+        }
+        if (activeMetarCondition && activeMetarCondition.icon) {
+            return activeMetarCondition.icon;
         }
         if (activeInmetPeriod && activeInmetPeriod.resumo) {
             var inmetIcon = WeatherCodes.getIconFromInmetSummary(activeInmetPeriod.resumo, isDayNow);
@@ -90,6 +96,9 @@ PlasmoidItem {
     }
 
     readonly property string currentConditionDesc: {
+        if (activeMetarCondition && activeMetarCondition.desc) {
+            return activeMetarCondition.desc;
+        }
         if (activeInmetPeriod && activeInmetPeriod.resumo && activeInmetPeriod.resumo.length > 0) {
             return activeInmetPeriod.resumo;
         }
